@@ -4,6 +4,7 @@
  * are instanced; same-finish static machine parts are locally merged.
  */
 import * as THREE from 'three';
+import { liveBar } from './live-bar.js';
 
 let stationAnchors = {};
 
@@ -1372,8 +1373,25 @@ export function buildEquipment(ctx) {
     { id: 'handoff', kind: 'pickup', label: 'Handoff', object: interactableObjects.handoff, hint: 'E to serve', hold: false },
   ];
 
+  if (ctx.session && !ctx.session.classic) {
+    // The pastries are modelled in kiosk.js. A transparent pick volume makes
+    // the full glass case usable, including the gaps between the shelves.
+    const p = L.front.pastryCase;
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(p.x1 - p.x0, 0.47, p.z1 - p.z0),
+      new THREE.MeshBasicMaterial({ visible: false }));
+    ownedMaterials.add(hit.material);
+    hit.name = 'equip.bakery';
+    hit.position.set((p.x0 + p.x1) / 2, L.kiosk.counterTop + 0.235, (p.z0 + p.z1) / 2);
+    stationAnchors.pastry = hit.position.clone();
+    group.add(hit);
+    interactables.push({ id: 'pastry', kind: 'station', object: hit, label: 'Bakery', hint: 'Bag food', hold: false });
+  }
+
+  const updateBar = ctx.session && !ctx.session.classic
+    ? liveBar(ctx, group, materials, ownedMaterials, ownedTextures) : null;
   let disposed = false;
   function update(_dt, t) {
+    updateBar?.(t);
     ledMaterial.color.setScalar(0.82 + 0.18 * (0.5 + 0.5 * Math.sin(t * 2.2)));
   }
 

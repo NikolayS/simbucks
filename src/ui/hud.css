@@ -1763,3 +1763,336 @@
     transition: none !important;
   }
 }
+
+/* Barista service. The original meters and title remain available in Classic. */
+.barista {
+  --pine: #092b25;
+  --cream: #fff7e6;
+  --apricot: #ff995f;
+  --display: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --panel: rgba(7, 30, 27, .95);
+  --sb-coral-text: #ffab7a;
+  --sb-coral: #ff925e;
+}
+.barista .sb-title-screen {
+  overflow: hidden;
+  padding: 0;
+  place-items: center start;
+  color: var(--cream);
+  background: radial-gradient(ellipse at 65% 38%,#27584a,#0c3029 50%,#071f1c 94%);
+  text-shadow: none;
+}
+.bar-table {
+  position: absolute;
+  width: min(68vw, 116vh);
+  height: auto;
+  top: 50%;
+  left: 72%;
+  transform: translate(-50%,-50%);
+  pointer-events: none;
+  mask-image: linear-gradient(transparent,#000 7%,#000 93%,transparent);
+}
+.barista .sb-title-card {
+  position: relative;
+  z-index: 1;
+  width: clamp(360px, 38vw, 665px);
+  max-height: 100dvh;
+  margin-left: 7.5vw;
+  padding: 4vh 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  text-align: left;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+}
+.bar-airport, .bar-subtitle, .bar-foot, .bar-keys, .bar-book-sub {
+  display: flex;
+  align-items: center;
+  font: 600 clamp(11px,.92vw,15px)/1.4 var(--display);
+  letter-spacing: .1em;
+}
+.bar-airport { gap: 14px; color: #d3e5d9; margin-bottom: min(5vh,55px) }
+.bar-airport b { color: #ffe0bf; padding: 4px 8px; border: 1px solid #e8e2c582; border-radius: 3px }
+.barista .sb-wordmark {
+  font: 950 min(5.65vw,96px)/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  text-indent: -.04em;
+  color: var(--cream);
+  letter-spacing: -.06em;
+}
+.barista .sb-wordmark-star { display:inline-block; color: var(--apricot); margin: 0 .04em; font-size:.88em }
+.bar-subtitle { margin: 10px 0 min(5vh,55px); letter-spacing: .39em; color: #ecceaa }
+.bar-choices { max-width: 435px; width: 96%; display: grid; gap: clamp(12px,2.3vh,25px) }
+.bar-mode, .bar-settings { display: flex; align-items: center; gap: 10px }
+.barista .bar-choices button, .bar-drinks, .bar-panel button, .bar-book button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  line-height: 1.2;
+  font-family: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  pointer-events: auto;
+  border-radius: 6px;
+  touch-action: manipulation;
+  text-shadow: none;
+  transition: background-color .14s, color .14s;
+}
+.barista .bar-mode {
+  border-bottom: 1px solid #d8e7db47;
+  gap: 26px;
+}
+.barista .bar-mode button {
+  color: #acd0bf;
+  border-radius: 0;
+  font-size: clamp(16px,1.35vw,21px);
+  padding: 10px 0 12px;
+  border-bottom: 3px solid transparent;
+}
+.barista .bar-mode button[aria-pressed=true] { color: var(--cream); border-color: var(--apricot) }
+.bar-description { font-size: clamp(14px,1.15vw,19px); line-height: 1.5; color: #dbe8df; margin: 0 }
+.bar-drinks { width: 100%; background: #f7eddb; color: var(--pine); padding: 11px 14px; font-size: 16px }
+.barista .bar-settings button {
+  flex: 1;
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 11px 13px;
+  background: #e6fcea0b;
+  border: 1px solid #dbefdf44;
+  font-size: 13px;
+  letter-spacing: .01em;
+  text-transform: none;
+}
+.barista .bar-settings button:hover, .barista .bar-mode button:hover { color: white; background-color: #e4ffeb17 }
+.bar-settings b, .barista .bar-settings .sb-training-toggle-state {
+  color: #ffb586;
+  font: 700 12px/1.1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.barista .bar-choices .sb-primary-button, .bar-book .sb-primary-button {
+  display: flex;
+  align-items:center;
+  justify-content: space-between;
+  background: var(--apricot);
+  color: #192620;
+  padding: 15px 20px;
+  font-size: 14px;
+  letter-spacing: .1em;
+  min-height: 52px;
+  font-weight: 800;
+}
+.barista .bar-choices .sb-primary-button::after { content: '→'; font-size: 23px; line-height: 1 }
+.barista .bar-choices .sb-primary-button:hover, .bar-book .sb-primary-button:hover { background: #ffc49c }
+.barista .bar-choices .sb-primary-button:focus-visible { outline: 1px solid #ffe9d69c }
+.bar-keys { margin: 18px 0 0; color: #c6d9ce; font-size: 11px; letter-spacing: 0; white-space: pre-wrap }
+.bar-foot { gap: 24px; margin-top: clamp(18px,4vh,48px) }
+.bar-foot a, .bar-foot .sb-source-link {
+  margin: 0;
+  color: #b1c9bc;
+  text-transform: none;
+  font-weight: 500;
+  line-height: 1.5;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-decoration: none;
+  border-bottom: 1px solid #accaba80;
+}
+.bar-foot a:hover { color: white }
+.bar-mobile, .sb-touch .bar-desktop, .barista .sb-prompt-panel, .barista .sb-resume-hint,
+.barista.sb-screen-open .bar-panel, .bar-practice .sb-stat-hearts { display: none }
+.sb-touch .bar-mobile { display: inline }
+
+.barista .sb-ticket.sb-is-front {
+  background: #fff7e6;
+  border: 0;
+  border-top: 4px solid var(--apricot);
+  color: #112b26;
+  text-shadow: none;
+  border-radius: 4px;
+  padding: 12px 14px 15px;
+  max-height: none;
+  width: 100%;
+}
+.barista .sb-ticket.sb-is-front .sb-ticket-customer { color: #9f421b; font: 800 12px/1.2 var(--display) }
+.barista .sb-ticket.sb-is-front .sb-ticket-drink { white-space: normal; font-size: 16px; font-weight: 750 }
+.barista .sb-ticket.sb-is-front .sb-ticket-mods { max-height: none }
+.barista .sb-ticket.sb-is-front .sb-mod-chip {
+  color: #17342a;
+  border-color: #c3cdbb;
+  background: #e3ebdd;
+  font-size: 12px;
+}
+.barista .sb-ticket:not(.sb-is-front) { background: var(--panel); max-height: 54px; padding-bottom: 9px }
+.barista .sb-ticket:not(.sb-is-front) .sb-ticket-mods { display: none }
+.barista .sb-guide-panel, .barista .sb-stat-strip, .barista .sb-toast, .barista .sb-cup-chip {
+  background: var(--panel);
+  color: var(--cream);
+  border-radius: 6px;
+}
+.barista .sb-guide-label { font-size: 14px; letter-spacing: .015em }
+.barista .sb-guide-hint { font-size: 13px; line-height: 1.35 }
+.barista .sb-guide-panel { border-left-color: #a5e1b8 }
+.barista .sb-toast-stack { bottom: auto; top: 17%; z-index: 4; width: min(42vw,520px) }
+.barista .sb-toast { text-shadow: none }
+.barista .sb-station-marker-ring { border-color: #ffc08a; box-shadow: 0 0 0 2px #061812ae,0 0 17px #feb277bf }
+.barista .sb-cup-chip { max-width: 21vw; right: 1.5vw; top: auto; bottom: 20px }
+.barista .sb-cup-size { font-size: 12px }
+.barista .sb-end-card { border-radius: 13px; background: #0d2c26; border-color: #e7c9a24d }
+.bar-summary { color: #d4e2d9; font-size: 14px; line-height: 1.65; text-shadow: none }
+
+/* Central live instrument, with a separate persistent navigation strip. */
+.bar-panel {
+  position: absolute;
+  z-index: 11;
+  bottom: max(16px,env(safe-area-inset-bottom));
+  width: min(49vw, 555px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--cream);
+  text-shadow: none;
+}
+.bar-strip, .bar-tools {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border: 1px solid #cce4d737;
+  padding: 10px 14px;
+  box-shadow: 0 4px 20px #041b1759;
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+.bar-tools { margin-top: 6px; padding: 6px; gap: 7px }
+.bar-tools button, .bar-panel .bar-select button, .bar-panel .bar-spout {
+  background: #f1fff219;
+  color: var(--cream);
+  padding: 6px 11px;
+  min-height: 34px;
+  font-size: 13px;
+}
+.bar-panel button:hover { background-color: #ecffef2e }
+.bar-panel .bar-go { display: flex; align-items: center; gap: 8px; background: #f9a572; color: #14251e }
+.bar-panel .bar-go:hover { background: #ffd4ab }
+.bar-shortcut { font: 800 13px/1 var(--display); padding-right: 8px; border-right: 1px solid #3b271a55 }
+.bar-shortcuts { color: #ccddd0; font: 11px/1.25 var(--display); white-space: pre-wrap; text-align:center }
+.bar-panel .bar-help { font-weight: 900; min-width: 38px }
+.bar-station { flex: 1; min-width: 0 }
+.bar-topline,.bar-select,.bar-reading { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.bar-name { font: 700 13px/1.3 var(--display); color: #ffc099; text-transform: uppercase; letter-spacing: .075em }
+.bar-select { font-size: 14px; text-align:center; color: var(--cream) }
+.bar-panel .bar-select button { min-width: 36px; font-size: 21px; padding: 2px 8px }
+.bar-panel .bar-spout { color: #ffe2bd }
+.bar-reading { margin-top: 5px; flex-wrap: wrap; justify-content: flex-start; gap: 4px 13px }
+.bar-value { font: 700 clamp(22px,2vw,34px)/1.15 var(--display); letter-spacing: -.04em }
+.bar-detail { font: 500 13px/1.24 var(--display); color: #cee5d6 }
+.bar-action { margin-top: 6px; font-weight: 600; font-size: 15px; line-height: 1.26; color: #fff9ec }
+.bar-dial { width: clamp(82px,8vw,128px); height: auto; flex-shrink: 0; border-radius: 50% }
+.bar-track { height: 10px; border-radius: 3px; background: #ffffff30; margin: 12px 1px; position:relative }
+.bar-band { position: absolute; height: 100%; background: #7cce9c; border-radius: 2px }
+.bar-good .bar-band { background:#a2ffbd; box-shadow: 0 0 10px #a2ffbd85 }
+.bar-needle { position:absolute; top: -4px; height: 18px; width: 3px; border-radius: 3px; background: white; transform: translateX(-50%); box-shadow:0 1px 4px #001712 }
+
+.bar-pause { position: absolute; inset: 0; background: #061c18dc; z-index: 30; display: grid; place-items: center; pointer-events: auto }
+.bar-book {
+  width: min(840px,92vw);
+  max-height: 92dvh;
+  padding: clamp(16px,3vw,38px);
+  background: #fff7e6;
+  color: #142f29;
+  border-radius: 12px;
+  overflow: auto;
+  box-sizing: border-box;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  text-shadow: none;
+}
+.bar-book h2 { font: 600 clamp(32px,4vw,54px)/1.1 Georgia,serif; margin: 12px 0 }
+.bar-book h3 { margin: 0 0 8px; font-size: 17px }
+.bar-book-sub { color: #9b4724 }
+.bar-book p { margin: 0; font-size: 14px; line-height: 1.48 }
+.bar-book .bar-book-help { margin: 20px 0 }
+.bar-book-grid { display: grid; gap: 20px 24px; grid-template-columns: 1fr 1fr }
+.bar-book-grid > div { padding-top: 12px; border-top: 1px solid #142f2940 }
+.bar-book-nav { display: flex; gap: 16px }
+.bar-book .bar-end { padding: 9px 14px; font-size: 14px; color: #713219; border: 1px solid #b38b74 }
+.bar-book .sb-primary-button { min-height: 40px; min-width: 0; padding: 12px 23px }
+
+.barista.sb-touch .bar-panel { bottom: var(--sb-touch-band); width: min(480px,74vw) }
+.barista.sb-touch .bar-shortcuts { display: none }
+.barista.sb-touch .bar-tools button, .barista.sb-touch .bar-select button, .barista.sb-touch .bar-spout { min-height: 42px }
+.barista.sb-touch .sb-cup-chip { bottom: auto; top: 120px }
+@media (max-width: 950px) {
+  .barista .sb-title-card { margin-left: 5vw; width: 42vw }
+  .barista .sb-wordmark { font-size: 6.1vw }
+  .bar-table { left: 76vw }
+  .barista .bar-settings button { padding: 10px 7px; font-size: 12px }
+  .bar-panel { width: 55vw }
+  .bar-shortcuts { display: none }
+  .bar-dial { width: 68px }
+  .bar-value { font-size: 21px }
+  .bar-name, .bar-detail, .bar-select { font-size: 12px }
+  .bar-action { font-size: 13px }
+  .barista .sb-cup-chip { width: 19vw; padding: 8px }
+  .barista .sb-cup-drawing { display: none }
+  .barista .sb-toast-stack { top: 30%; left: 68%; width: 44vw }
+}
+@media (max-width: 650px) and (orientation:portrait) {
+  .barista .sb-title-screen { align-items: end; background: #092c25 }
+  .bar-table { width: 100vw; left: 54vw; top: 7vh; mask-image: linear-gradient(#000 62%, transparent 94%) }
+  .barista .sb-title-card { width: 88vw; margin-left: 6vw; padding-bottom: max(16px,env(safe-area-inset-bottom)); padding-top: 24px;
+    background: linear-gradient(transparent, #092c25 16%); max-height: 87dvh }
+  .barista .sb-wordmark { font-size: 12.4vw }
+  .bar-choices { width: 100%; max-width: none; gap: 12px }
+  .bar-airport { margin-bottom: 16px; font-size: 10px }
+  .bar-subtitle { margin-bottom: 16px; font-size: 11px }
+  .bar-foot,.bar-keys { margin-top: 14px }
+  .bar-book-grid { grid-template-columns: 1fr }
+  .barista .bar-panel, .barista.sb-touch .bar-panel { width: calc(100% - 20px) }
+  .barista .sb-cup-chip { display: none }
+  .barista .sb-toast-stack { top: 38%; left: 50%; width: 89vw }
+  .barista .sb-ticket.sb-is-front { padding: 8px 10px 11px }
+  .barista .sb-ticket.sb-is-front .sb-ticket-drink { font-size: 14px }
+  .barista .sb-ticket:not(.sb-is-front) { display: none }
+  .barista .sb-guide-hint { font-size: 12px }
+  .bar-strip { gap: 5px; padding: 9px }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .barista .sb-title-card { margin-left: 5vw; width: min(44vw,410px); padding: 12px 0 }
+  .barista .sb-wordmark { font-size: 5.4vw }
+  .bar-airport, .bar-foot, .bar-keys { display: none }
+  .bar-subtitle { margin: 6px 0 8px }
+  .bar-description { font-size: 12px; line-height: 1.34 }
+  .bar-choices { gap: 8px; width: 100% }
+  .barista .bar-mode button { padding: 5px 0; font-size: 14px }
+  .barista .bar-choices .sb-primary-button, .barista .bar-settings button { min-height: 38px; padding: 9px 10px }
+  .barista.sb-touch .bar-panel, .barista .bar-panel { bottom: 5px; width: min(48vw,455px); left: 47% }
+  .barista .sb-cup-chip, .barista .sb-ticket:not(.sb-is-front) { display: none }
+  .barista .sb-toast-stack { top: 23%; width: 44vw; left: 65% }
+  .barista .sb-ticket.sb-is-front { padding: 7px 8px 10px }
+  .barista .sb-ticket.sb-is-front .sb-ticket-drink { font-size: 13px }
+  .barista .sb-guide-hint { font-size: 11px }
+  .bar-strip { gap: 6px; padding: 6px 9px }
+  .bar-tools { padding: 3px; margin-top: 3px }
+  .bar-name, .bar-select, .bar-detail { font-size: 11px }
+  .bar-dial { width: 60px }
+  .bar-action { font-size: 12px }
+  .bar-track { margin: 6px 0 }
+  .bar-value { font-size: 18px }
+  .barista.sb-touch .bar-tools button, .barista.sb-touch .bar-select button { min-height: 35px }
+}
+@media (max-width: 750px) and (orientation:landscape) {
+  .bar-dial { display: none }
+  .barista.sb-touch .bar-panel { width: 43vw }
+  .barista .bar-panel button { font-size: 11px; padding: 4px 6px }
+  .barista .bar-panel .bar-select button { font-size: 16px; min-width: 28px }
+}

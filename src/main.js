@@ -51,14 +51,14 @@ addEventListener('resize', () => {
 });
 
 const [tex, materials, audio, terminal, props, kiosk, equipment, people, menu, orders,
-       customers, gstate, controls, hands, stations, hud, renderMod] = await Promise.all([
+       customers, gstate, controls, hands, stations, hud, renderMod, barista, serviceUI] = await Promise.all([
   soft('./gfx/textures.js'), soft('./gfx/materials.js'), soft('./gfx/audio.js'),
   soft('./world/terminal.js'), soft('./world/props.js'),
   soft('./world/kiosk.js'), soft('./world/equipment.js'),
   soft('./entities/people.js'),
   soft('./game/menu.js'), soft('./game/orders.js'), soft('./game/customers.js'), soft('./game/state.js'),
   soft('./player/controls.js'), soft('./player/hands.js'), soft('./game/stations.js'),
-  soft('./ui/hud.js'), soft('./gfx/render.js'),
+  soft('./ui/hud.js'), soft('./gfx/render.js'), soft('./game/bar.js'), soft('./ui/service.js'),
 ]);
 
 const ctx = {
@@ -68,6 +68,9 @@ const ctx = {
   rng: mulberry32(0xB4157A),
   layout: LAYOUT,
   menu, orders,
+  session: { classic: new URLSearchParams(location.search).has('classic') || !barista.createBar,
+    practice: '', realtime: false },
+  paused: false,
   state: guard('state.create', () => gstate.createState?.() ?? {}, {}),
   problems,
 };
@@ -130,11 +133,13 @@ const heldHands = guard('hands', () => hands.createHands?.(ctx), null);
 if (heldHands?.group) camera.add(heldHands.group);
 scene.add(camera);
 
-const stationBrain = guard('stations', () => stations.createStations?.(ctx), null);
+const stationBrain = guard('stations', () => ctx.session.classic
+  ? stations.createStations?.(ctx) : barista.createBar(ctx), null);
 guard('stations.register', () => stationBrain?.register?.(interactables));
 ctx.interactables = interactables;
 
 mount('customers', guard('customers', () => customers.buildCustomers?.(ctx)));
+const service = ctx.bar && guard('service', () => serviceUI.mountService?.(ctx, gstate));
 
 // Fallback camera control so the scene is always inspectable, even mid-build.
 if (!player) {
@@ -186,15 +191,21 @@ const clock = new THREE.Clock();
 let acc = 0, frames = 0;
 
 function frame(dt, t) {
+  if (ctx.paused) return;
   guard('player.update', () => player?.update?.(dt));
   guard('hands.update', () => heldHands?.update?.(dt));
   guard('stations.update', () => stationBrain?.update?.(dt));
-  guard('state.update', () => gstate.updateState?.(ctx, dt));
+  guard('state.update', () => {
+    if (!ctx.session.practice) gstate.updateState?.(ctx, dt);
+    else if (ctx.state.phase === 'playing') ctx.state.tSec += dt;
+  });
+  if (service) guard('service.update', () => service.update(dt));
   for (const u of updatables) { try { u(dt, t); } catch (e) { report('update', e); } }
 }
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
+  if (ctx.paused) return;
   frame(dt, clock.elapsedTime);
   draw();
   acc += dt; frames++;

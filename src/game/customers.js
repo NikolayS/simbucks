@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeOrder, setShiftTime } from './orders.js';
+import { getDrink, recipeFor, sizeDelta } from './menu.js';
 import { patienceScale } from './state.js';
 import { makePerson } from '../entities/people.js';
 
@@ -429,8 +430,10 @@ export function buildCustomers(ctx) {
   // Spawn scheduling consumes due entries only when the active cap permits it.
   function processSpawns() {
     const ramp = ctx?.state?.ramp ?? {};
-    const maxOrdering = Number.isFinite(ramp.maxOrdering) ? ramp.maxOrdering : Infinity;
-    const maxPickup = Number.isFinite(ramp.maxPickup) ? ramp.maxPickup : Infinity;
+    const maxOrdering = ctx.bar ? Math.min(ramp.maxOrdering ?? 2, ctx.session.realtime ? 1 : 3)
+      : Number.isFinite(ramp.maxOrdering) ? ramp.maxOrdering : Infinity;
+    const maxPickup = ctx.bar ? (ctx.session.realtime ? 2 : 4)
+      : Number.isFinite(ramp.maxPickup) ? ramp.maxPickup : Infinity;
     const atRampCapacity = () => {
       const { yetToOrder, waitingOnDrink } = countActiveCustomers();
       return yetToOrder >= maxOrdering || waitingOnDrink >= maxPickup;
@@ -471,7 +474,17 @@ export function buildCustomers(ctx) {
     for (let i = 0; i < pickupSlots.length; i++) pickupSlots[i] = null;
     pendingSpawns.length = 0;
     directorNow = finite(ctx?.state?.tSec);
-    nextTrickle = 6; spawning = true; lastTill = lastMutter = -Infinity;
+    nextTrickle = ctx.bar ? 16 : 6;
+    spawning = !ctx.session?.practice;
+    lastTill = lastMutter = -Infinity;
+    if (ctx.bar && spawning) {
+      spawnCustomer();
+      const first = queue[0];
+      first.path.length = 0;
+      first.pos.copy(orderPoint(0));
+      setMode(first, 'ordering');
+      ctx.bar.tillReady = true;
+    }
     mutterTimer = randRange(9, 20);
     queueLineTimer = randRange(8, 15);
   }
@@ -492,6 +505,17 @@ export function buildCustomers(ctx) {
     if (!c || c.mode !== 'ordering' || c.order) return;
     const order = safeMakeOrder();
     if (!order) return;
+    if (ctx.bar) {
+      // Give the opening tutorial a complete extraction and milk workflow.
+      if (ctx.state.training && ctx.state.ordersTaken === 0) {
+        const drink = getDrink('latte');
+        Object.assign(order, { drink, size: 'grande', mods: [], food: null,
+          steps: recipeFor(drink, 'grande'), price: drink.price + sizeDelta('grande'),
+          short: 'Grande Latte — ' + order.name, text: 'A grande latte, please.' });
+      }
+      order.patience *= ctx.session.realtime ? 3 : 1.45;
+      ctx.bar.tillReady = false;
+    }
     order.customerId = c.id;
     c.order = order;
     c.tLeft = order.patience;
@@ -506,7 +530,7 @@ export function buildCustomers(ctx) {
     if (id == null) return;
     for (const c of active) {
       if (c.order?.id !== id || (c.mode !== 'toPickup' && c.mode !== 'waiting')) continue;
-      safePersonCall(c.person, 'say', pick(THANKS));
+      safePersonCall(c.person, 'say', ctx.bar && !payload.correct ? 'This isn’t quite what I ordered.' : pick(THANKS));
       emit('sfx', { name: 'coin' });
       freePickup(c);
       c.path.length = 0;
@@ -548,7 +572,7 @@ export function buildCustomers(ctx) {
       c.tMode += dt;
       if (playing && (c.mode === 'walkIn' || c.mode === 'hold'
           || c.mode === 'queue' || c.mode === 'ordering')) {
-        c.qWait += dt * scale;
+        c.qWait += dt * scale / (ctx.bar && ctx.session.realtime ? 2.5 : 1);
         if (c.qWait > QUEUE_PATIENCE(ctx?.state?.difficulty)) lose(c, 'queue');
       }
       if (playing && (c.mode === 'toPickup' || c.mode === 'waiting')) {
@@ -571,6 +595,7 @@ export function buildCustomers(ctx) {
       if (finished) finishPath(c);
       updateIdle(c, dt, finite(t, directorNow));
     }
+    if (ctx.bar) ctx.bar.tillReady = queue[0]?.mode === 'ordering';
     if (playing) updateSpeech(dt);
   }
   function dispose() {

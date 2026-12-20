@@ -3,6 +3,7 @@ const MIN_GAIN = 0.0001;
 const GESTURE_EVENTS = ['pointerdown', 'mousedown', 'keydown', 'touchstart'];
 
 const SOUND = Object.freeze({
+  pump:     { send: 0.10, vol: 0.5, duration: 1.2, loopable: true },
   grind:    { send: 0.12, vol: 0.55, duration: 1.25, loopable: true },
   steam:    { send: 0.10, vol: 0.45, duration: 3.25, loopable: true },
   pour:     { send: 0.18, vol: 0.50, duration: 0.90 },
@@ -432,6 +433,18 @@ function buildChimeTones(c, target, scale = 1) {
 }
 
 const RECIPES = {
+  // Vibratory pump, mains hum and a soft bed of turbulence.
+  pump(c) {
+    const duration = c.loop ? null : c.duration;
+    const motor = c.oscillator('triangle', 100, 0, duration);
+    const out = c.gain(MIN_GAIN);
+    motor.connect(c.gain(0.43)).connect(out);
+    c.oscillator('sine', 50, 0, duration).connect(c.gain(0.23)).connect(out);
+    c.noise('brown', 0, duration).connect(c.filter('bandpass', 540, 1)).connect(c.gain(0.32)).connect(out);
+    out.connect(c.output);
+    shapeEnvelope(out.gain, c.startAt, 0.12, 0.85, c.duration, 0.1, c.loop);
+    return { nodes: c.nodes, gain: c.output, duration: c.duration, loop: c.loop, endSource: motor };
+  },
   // Gritty, mid-heavy conical burr grinder.
   grind(c) {
     const sawLength = c.loop ? null : c.duration;

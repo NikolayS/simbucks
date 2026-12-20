@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coffeeSurface } from '../gfx/coffee.js';
 
 const CONFIG = {
   rest: { x: 0.2100, y: -0.2000, z: -0.44, rx: -0.16, ry: -0.34, rz: 0.14 },
@@ -443,6 +444,16 @@ export function createHands(ctx) {
     roughness: 0.55,
     side: THREE.DoubleSide,
   }));
+  const drinks = new Map();
+  function topTexture(kind) {
+    if (!drinks.has(kind)) {
+      const map = new THREE.CanvasTexture(coffeeSurface(kind));
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+      drinks.set(kind,map);
+    }
+    return drinks.get(kind);
+  }
   const cupLiquidGeometry = geometry(new THREE.CircleGeometry(CONFIG.cup.liquidRadius, CONFIG.cup.segments));
   const cupLiquid = mesh(cupLiquidGeometry, cupLiquidMaterial, cupGroup);
   cupLiquid.rotation.x = -Math.PI * 0.5;
@@ -727,11 +738,22 @@ export function createHands(ctx) {
       cupLiquid.visible = !lidded && fill > 0;
       cupLiquidMaterial.color.setHex(typeof item.color === 'number' ? item.color : 0x5A3024);
       if (iced) cupLiquidMaterial.color.lerp(icedTint, 0.16);
+      const surface = item.crema ? 'crema'
+        : item.rosetta ? 'rosetta' : item.art > 0.45 ? (item.flavours?.includes('matcha') ? 'matcha' : 'heart')
+        : item.texture?.foam === 'dry' ? 'foam' : item.texture && !iced && item.contents?.espresso ? 'plain' : null;
+      if (surface) cupLiquidMaterial.color.setHex(0xffffff);
+      const map = surface ? topTexture(surface) : null;
+      if (cupLiquidMaterial.map !== map) {
+        cupLiquidMaterial.map = map;
+        cupLiquidMaterial.needsUpdate = true;
+      }
+      cupLiquid.scale.setScalar((CONFIG.cup.bottomRadius + fill
+        * (CONFIG.cup.topRadius - CONFIG.cup.bottomRadius)) / CONFIG.cup.liquidRadius);
 
       const foamScale = 0.25 + smoothstep(foam) * 0.75;
       cupFoam.position.y = liquidY + CONFIG.cup.foamLift;
       cupFoam.scale.set(foamScale, foamScale, foamScale);
-      cupFoam.visible = !lidded && fill > 0 && foam > 0.02;
+      cupFoam.visible = !surface && !lidded && fill > 0 && foam > 0.02;
       lidGroup.visible = lidded;
 
       const showIce = iced && !lidded && fill > 0;
@@ -984,17 +1006,23 @@ export function createHands(ctx) {
     const bobY = Math.sin(walkPhase) * CONFIG.motion.walkBob * walkAmount;
     const bobRoll = Math.sin(walkPhase * 0.5) * CONFIG.motion.walkRoll * walkAmount;
 
+    // Keep the working tool in view on narrow screens. Ease the pitcher
+    // down to the surface during the drawing phase of a free pour.
+    const pour = ctx.bar?.view.hold;
+    const flowing = pour?.kind === 'milk';
+    const tilt = flowing ? Math.min(1, pour.elapsed * 3.5) : 0;
+    const lower = flowing && pour.lowered != null ? Math.min(1,(pour.value-pour.lowered)*9) : 0;
     let rigX = CONFIG.rest.x + lagX + idleX + gestureX;
     if (rigX < CONFIG.motion.minRigX) rigX = CONFIG.motion.minRigX;
     rig.position.set(
-      rigX,
-      CONFIG.rest.y + lagY + idleY + bobY + gestureY,
+      rigX * Math.min(1, (ctx.camera?.aspect ?? 1.2) * 1.15),
+      CONFIG.rest.y + lagY + idleY + bobY + gestureY + tilt * 0.06 - lower * 0.045,
       CONFIG.rest.z + gestureZ,
     );
     rig.rotation.set(
       CONFIG.rest.rx + gestureRX + lagY * CONFIG.motion.pitchLagRotation,
       CONFIG.rest.ry + gestureRY - lagX * CONFIG.motion.yawLagRotation,
-      CONFIG.rest.rz + bobRoll + gestureRZ,
+      CONFIG.rest.rz + bobRoll + gestureRZ + tilt * 0.9,
       'YXZ',
     );
     fingerGroups[1].rotation.x = indexFingerRestX + gestureIndexCurl;
@@ -1014,6 +1042,7 @@ export function createHands(ctx) {
     for (let index = 0; index < ownedMaterials.length; index += 1) {
       ownedMaterials[index].dispose();
     }
+    for (const texture of drinks.values()) texture.dispose();
     if (skinTexture) skinTexture.dispose();
     if (steamTexture) steamTexture.dispose();
     if (ctx?.hands === api) ctx.hands = null;
