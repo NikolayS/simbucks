@@ -236,7 +236,7 @@ function wireBus(ctx) {
       const rawTip = tip ?? score?.tip ?? 0;
       const t = Number.isFinite(rawTip) ? rawTip : 0;
       const orderPrice = Number.isFinite(order?.price) ? order.price : 0;
-      const rawPayout = score?.payout
+      const rawPayout = payload?.paid ?? score?.payout
         ?? (s >= 0.55 ? orderPrice : s >= 0.25 ? orderPrice * 0.5 : 0);
       const payout = Number.isFinite(rawPayout) ? rawPayout : 0;
 
@@ -272,7 +272,8 @@ export function startShift(ctx) {
   if (!state || typeof state !== 'object') return;
   Object.assign(state, createState(), {
     phase: 'playing',
-    nextFlight: FLIGHTS[0],
+    realTimeBrewing: !!ctx.session?.realtime,
+    nextFlight: ctx.session?.practice ? null : FLIGHTS[0],
   });
   // Re-resolve here so training toggles made mid-session carry into the next shift.
   state.training = resolvedTraining();
@@ -328,7 +329,9 @@ export function rankFor(state) {
   const perfect = Number.isFinite(state?.perfect) ? state.perfect : 0;
   const tips = Number.isFinite(state?.tips) ? state.tips : 0;
   const lost = Number.isFinite(state?.lost) ? state.lost : 0;
-  const points = served * 10 + perfect * 6 + tips * 8 - lost * 18;
+  // Long extractions reduce the possible number of orders in the same shift.
+  const pace = state?.realTimeBrewing && state?.barStats ? 2 : 1;
+  const points = (served * 10 + perfect * 6 + tips * 8) * pace - lost * 18;
   if (points >= 330) return 'Black Apron';
   if (points >= 180) return 'Coffee Master';
   return 'Green Apron';
@@ -341,11 +344,11 @@ export function endShift(ctx, reason) {
   updateAccuracy(state);
   state.rank = rankFor(state);
   state.topFaults = topFaultsFor(state);
-  if (reason === 'time') writeStoredValue('simbucks.trainingDone', '1');
+  if (reason === 'time' && !ctx.session?.practice) writeStoredValue('simbucks.trainingDone', '1');
   const summary = {
     served: Number.isFinite(state.served) ? state.served : 0,
     lost: Number.isFinite(state.lost) ? state.lost : 0,
-    accuracy: round2(state.accuracy),
+    accuracy: state.barStats ? round2(state.barStats.points / Math.max(1, state.served)) : round2(state.accuracy),
     tips: round2(state.tips),
     money: round2(state.money),
     rank: state.rank,

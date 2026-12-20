@@ -1,4 +1,23 @@
-This suite contains five headless harnesses that drive the REAL `src/` modules against a stubbed DOM and the vendored three.js. They cover player movement and bounds, hand geometry, and heap growth (`run.mjs`); all 13 menu recipes played through the real input path and scored, plus retained-payload isolation across handoffs (`menu.mjs`); syrup meter targeting, including the empty-steps fallback (`syrup.mjs`); foam disambiguation between Latte, Flat White, and Cappuccino queued simultaneously (`foam.mjs`); and the full touch/virtual-stick input path, including a 1800-frame stick sweep, 12000 fuzzed malformed events, and keyboard parity (`play2-touch.mjs`).
+The suite drives the game modules against a stubbed DOM and the vendored
+three.js. No packages need to be installed.
+
+- `barista.mjs` plays all 13 drinks at both speeds, 141 size and special
+  request combinations and 500 seeded orders. It also covers stock, remakes,
+  overlapping machines, cooling, scorching, spills and latte art.
+- `bar-walk.mjs` uses the actual kiosk meshes, station raycasts, first-person
+  hands, key events, customer director and shift clock. Three runs exercise
+  coached play, slower play with early extraction stops and real-time brewing.
+  The scripted player reads the guide even when coaching is hidden.
+- `service.mjs` checks the menu, practice loop, live readouts, pause,
+  shot log and end report.
+- The original harnesses cover classic recipes, movement, balance, coaching,
+  syrup, foam, touch input and region boundaries.
+
+Headless checks do not render WebGL or exercise browser pointer lock. For a
+manual smoke test, start a guided shift, make the opening latte and verify
+the machine display, stream and art at pickup. Check pause and the shot log
+mid-shift. Try a smaller screen with touch controls, including holding ACT
+and lowering the spout. Check classic mode with `?classic`.
 
 ## Running
 

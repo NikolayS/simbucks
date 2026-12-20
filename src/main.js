@@ -51,23 +51,26 @@ addEventListener('resize', () => {
 });
 
 const [tex, materials, audio, terminal, props, kiosk, equipment, people, menu, orders,
-       customers, gstate, controls, hands, stations, hud, renderMod] = await Promise.all([
+       customers, gstate, controls, hands, stations, hud, renderMod, barista, serviceUI] = await Promise.all([
   soft('./gfx/textures.js'), soft('./gfx/materials.js'), soft('./gfx/audio.js'),
   soft('./world/terminal.js'), soft('./world/props.js'),
   soft('./world/kiosk.js'), soft('./world/equipment.js'),
   soft('./entities/people.js'),
   soft('./game/menu.js'), soft('./game/orders.js'), soft('./game/customers.js'), soft('./game/state.js'),
   soft('./player/controls.js'), soft('./player/hands.js'), soft('./game/stations.js'),
-  soft('./ui/hud.js'), soft('./gfx/render.js'),
+  soft('./ui/hud.js'), soft('./gfx/render.js'), soft('./game/bar.js'), soft('./ui/service.js'),
 ]);
 
 const ctx = {
   THREE, scene, camera, renderer,
-  tex, mat: materials, audio, hud,
+  tex, mat: materials, audio, hud, equipment,
   bus: createBus(),
   rng: mulberry32(0xB4157A),
   layout: LAYOUT,
   menu, orders,
+  session: { classic: new URLSearchParams(location.search).has('classic') || !barista.createBar || !serviceUI.mountService,
+    practice: '', realtime: false },
+  paused: false,
   state: guard('state.create', () => gstate.createState?.() ?? {}, {}),
   problems,
 };
@@ -130,11 +133,13 @@ const heldHands = guard('hands', () => hands.createHands?.(ctx), null);
 if (heldHands?.group) camera.add(heldHands.group);
 scene.add(camera);
 
-const stationBrain = guard('stations', () => stations.createStations?.(ctx), null);
+const stationBrain = guard('stations', () => ctx.session.classic
+  ? stations.createStations?.(ctx) : barista.createBar(ctx), null);
 guard('stations.register', () => stationBrain?.register?.(interactables));
 ctx.interactables = interactables;
 
 mount('customers', guard('customers', () => customers.buildCustomers?.(ctx)));
+const service = ctx.bar && guard('service', () => serviceUI.mountService?.(ctx, gstate));
 
 // Fallback camera control so the scene is always inspectable, even mid-build.
 if (!player) {
@@ -170,13 +175,21 @@ if (envMap) scene.environment = envMap;
 const pipeline = guard('render.pipeline', () => renderMod.createRenderPipeline?.(ctx), null);
 ctx.pipeline = pipeline;
 const draw = () => {
-  if (pipeline?.render) { try { return pipeline.render(); } catch (e) { report('pipeline.render', e); ctx.pipeline = null; } }
+  if (ctx.pipeline?.render) { try { return ctx.pipeline.render(); } catch (e) { report('pipeline.render', e); ctx.pipeline = null; } }
   renderer.render(scene, camera);
 };
 
 // The shift must not begin until the player dismisses the title card, or the
 // clock (and the queue) runs while they are still reading the controls.
-const beginShift = () => guard('state.start', () => gstate.startShift?.(ctx));
+const beginShift = () => guard('state.start', () => {
+  // Keep the art seed stable while varying the queue and drink requests.
+  if (!ctx.session.classic) {
+    const seed = new URLSearchParams(location.search).get('seed');
+    ctx.session.seed = (seed !== null && Number.isFinite(+seed) ? +seed : Date.now()) >>> 0;
+    ctx.rng = mulberry32(ctx.session.seed);
+  }
+  gstate.startShift?.(ctx);
+});
 if (typeof hud.showTitle === 'function') guard('hud.showTitle', () => hud.showTitle(beginShift));
 else beginShift();
 
@@ -186,16 +199,27 @@ const clock = new THREE.Clock();
 let acc = 0, frames = 0;
 
 function frame(dt, t) {
+  if (ctx.paused) return;
   guard('player.update', () => player?.update?.(dt));
   guard('hands.update', () => heldHands?.update?.(dt));
   guard('stations.update', () => stationBrain?.update?.(dt));
-  guard('state.update', () => gstate.updateState?.(ctx, dt));
+  guard('state.update', () => {
+    if (!ctx.session.practice) gstate.updateState?.(ctx, dt);
+    else if (ctx.state.phase === 'playing') ctx.state.tSec += dt;
+  });
+  if (service) guard('service.update', () => service.update(dt));
   for (const u of updatables) { try { u(dt, t); } catch (e) { report('update', e); } }
 }
 
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  frame(dt, clock.elapsedTime);
+  const dt = Math.min(clock.getDelta(), 0.15);
+  if (ctx.paused) return;
+  // The barista title is opaque. Warm the renderer once behind it.
+  if (ctx.bar && ctx.state.phase === 'title' && frames) return;
+  const steps = Math.max(1, Math.ceil(dt / 0.05));
+  for (let i = 1; i <= steps; i++) {
+    frame(dt / steps, clock.elapsedTime - dt * (1 - i / steps));
+  }
   draw();
   acc += dt; frames++;
   if (acc > 1) { ctx.fps = Math.round(frames / acc); acc = 0; frames = 0; }

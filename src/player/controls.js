@@ -136,6 +136,7 @@ export function createPlayer(ctx, colliders) {
   let velocityX = 0;
   let velocityZ = 0;
   let horizontalSpeed = 0;
+  let walk = null;
   let yaw = CONFIG.spawnYaw;
   let pitch = 0;
   let bobPhase = 0;
@@ -191,11 +192,11 @@ export function createPlayer(ctx, colliders) {
   camera.rotation.order = 'YXZ';
 
   function deviceInputActive() {
-    return pointerLocked && !windowBlurred && !documentHidden && !disposed;
+    return (pointerLocked || (ctx.bar && ctx.state.phase === 'playing')) && !ctx.paused && !windowBlurred && !documentHidden && !disposed;
   }
 
   function touchInputActive() {
-    return touchMode && !documentHidden && !disposed;
+    return touchMode && !ctx.paused && !documentHidden && !disposed;
   }
 
   function inputIsActive() {
@@ -203,6 +204,7 @@ export function createPlayer(ctx, colliders) {
   }
 
   function applyLook(dx, dy) {
+    if (dx || dy) walk = null;
     dx = clamp(
       Number.isFinite(dx) ? dx : 0,
       -CONFIG.maxTouchLookDelta,
@@ -252,7 +254,7 @@ export function createPlayer(ctx, colliders) {
   }
 
   function beginPress() {
-    if (pressActive || !inputIsActive()) return;
+    if (pressActive || !inputIsActive() || walk) return;
     acquireTarget();
     rayAccumulator = 0;
     pressActive = true;
@@ -263,7 +265,8 @@ export function createPlayer(ctx, colliders) {
 
   function finishPress(interrupted) {
     if (!pressActive) return;
-    if (holdStarted) emitHoldEnd(pressId, pressDuration);
+    if (interrupted && ctx.bar) ctx.bus.emit('bar:cancel');
+    else if (holdStarted) emitHoldEnd(pressId, pressDuration);
     else if (!interrupted) emitTap(pressId, pressDuration);
     pressActive = false;
     pressId = null;
@@ -609,7 +612,8 @@ export function createPlayer(ctx, colliders) {
   }
 
   function onMouseMove(event) {
-    if (!deviceInputActive()) return;
+    if (!deviceInputActive() || !pointerLocked) return;
+    if (event.movementX || event.movementY) walk = null;
     const moveX = clamp(event.movementX || 0, -CONFIG.maxMouseDelta, CONFIG.maxMouseDelta);
     const moveY = clamp(event.movementY || 0, -CONFIG.maxMouseDelta, CONFIG.maxMouseDelta);
     yaw -= moveX * CONFIG.lookSensitivity;
@@ -617,7 +621,7 @@ export function createPlayer(ctx, colliders) {
   }
 
   function onMouseDown(event) {
-    if (!deviceInputActive() || event.button !== 0) return;
+    if (!deviceInputActive() || !pointerLocked || event.button !== 0) return;
     setActionKey(true, true);
   }
 
@@ -627,7 +631,7 @@ export function createPlayer(ctx, colliders) {
   }
 
   function onKeyDown(event) {
-    if (!deviceInputActive()) return;
+    if (!deviceInputActive() || (ctx.bar && ctx.state.phase !== 'playing')) return;
     if (!event.ctrlKey && !event.metaKey && !event.altKey && isPreventedKey(event.code)) {
       event.preventDefault();
     }
@@ -797,6 +801,49 @@ export function createPlayer(ctx, colliders) {
     fallbackTouchY = 0;
   }
 
+  // A guided walk is a camera and movement assist. It never invokes a
+  // station action. The final target still goes through the real raycast.
+  function focusStation(id) {
+    if (pressActive || ctx.paused || !id || !ctx.bar) return;
+    const entry = ctx.interactables?.find(item => item.id === id);
+    if (!entry?.object) return;
+    if (posZ < aisle.z0) {
+      ctx.hud?.toast?.('Return to the service aisle first', false);
+      return;
+    }
+    entry.object.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(entry.object);
+    const point = box.getCenter(new THREE.Vector3());
+    if (id === 'espresso') point.x = layout.back.espresso.groups[0] + 0.08;
+    if (id === 'till') point.x = layout.front.till.x;
+    const front = point.z > 0;
+    const x = id === 'coldBrewTap' ? point.x - 1.1 : clamp(point.x, aisle.x0 + 0.6, aisle.x1 - 0.75);
+    const z = front ? aisle.z1 - 0.65 : id === 'coldBrewTap' ? -0.35 : aisle.z0 + 0.79;
+    const goalYaw = Math.atan2(x - point.x, z - point.z);
+    const turn = Math.atan2(Math.sin(goalYaw - yaw), Math.cos(goalYaw - yaw));
+    const goalPitch = Math.atan2(point.y - eye, Math.hypot(x - point.x, z - point.z));
+    walk = { x, z, fromX: posX, fromZ: posZ, startYaw: yaw, turn, startPitch: pitch,
+      tilt: goalPitch - pitch, age: 0,
+      duration: Math.max(0.24, Math.abs(turn) / 4.7, Math.hypot(posX - x, posZ - z) / baseSpeed) };
+    velocityX = velocityZ = 0;
+  }
+
+  function advanceWalk(dt) {
+    const w = walk;
+    w.age += dt;
+    const p = Math.min(w.age / w.duration, 1);
+    const ease = p * p * (3 - 2 * p);
+    posX = w.fromX + (w.x - w.fromX) * ease;
+    clampXToRegion();
+    resolveX();
+    posZ = w.fromZ + (w.z - w.fromZ) * ease;
+    clampZToRegion();
+    resolveZ();
+    yaw = w.startYaw + w.turn * ease;
+    pitch = w.startPitch + w.tilt * ease;
+    if (p === 1) { walk = null; rayAccumulator = CONFIG.rayInterval; }
+  }
+
   function update(dt) {
     const frameDt = Number.isFinite(dt) ? clamp(dt, 0, CONFIG.maxFrameDelta) : 0;
     const active = inputIsActive();
@@ -813,6 +860,8 @@ export function createPlayer(ctx, colliders) {
       strafe = 0;
     }
 
+    if (forward || strafe) walk = null;
+    if (walk) advanceWalk(frameDt);
     if (forward !== 0 || strafe !== 0) {
       const inputLength = Math.sqrt(forward * forward + strafe * strafe);
       const magnitude = Math.min(inputLength, 1);
@@ -885,6 +934,7 @@ export function createPlayer(ctx, colliders) {
 
     bobPhase += horizontalSpeed * frameDt * CONFIG.bobRate;
     syncCameraPose(clamp(horizontalSpeed / baseSpeed, 0, 1));
+    if (ctx.bar) camera.updateMatrixWorld();
 
     if (pressActive && active) {
       pressDuration += frameDt;
@@ -962,6 +1012,9 @@ export function createPlayer(ctx, colliders) {
     object,
     update,
     teleport,
+    focusStation,
+    isWalking: () => !!walk,
+    cancelInput: () => { clearInput(true); walk = null; },
     getHeldTargetId() {
       return pressActive ? pressId : (currentTarget?.id ?? null);
     },

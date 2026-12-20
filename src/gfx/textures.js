@@ -1413,7 +1413,7 @@ function drawInMotion(g, w, h) {
   const headphoneHalfWidth = 101;
   const headphoneX = copyRight + 54 + headphoneHalfWidth;
   console.assert(firstBadgeX - badgeRadius - wordmarkRight >= 70, 'First roundel overlaps the wordmark');
-  console.assert(secondBadgeX - firstBadgeX >= badgeRadius * 2.4, 'Roundels are too close');
+  console.assert(secondBadgeX >= firstBadgeX + badgeRadius * 2.4, 'Roundels are too close');
   console.assert(copyX - (secondBadgeX + badgeRadius) >= 70, 'Copy overlaps the second roundel');
   console.assert(headphoneX + headphoneHalfWidth <= w, 'InMotion banner content exceeds the canvas');
   g.strokeStyle = '#14161A';
@@ -1604,7 +1604,7 @@ function drawGateSign(g, w, h) {
     const lastName = order[order.length - 1];
     const lastRight = positions[lastName] + widths[lastName];
     console.assert(gap >= minGap, `${gateLabel} gate-sign gap is below ${minGap}px`);
-    console.assert(lastRight <= spanRight, `${gateLabel} gate-sign content exceeds its half`);
+    console.assert(lastRight <= spanRight + 1e-6, `${gateLabel} gate-sign content exceeds its half`);
 
     aircraft(g, positions.gate + gateWidth / 2, 64, 0.64, planeRight);
     for (const name of order) {

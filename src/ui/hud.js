@@ -374,10 +374,13 @@ function makeTicket(order, key) {
 function refreshTicket(record, order) {
   if (!record) return;
   record.order = order;
-  writeText(record.customer, orderName(order).toUpperCase());
+  const parked = ctxRef?.bar?.parkedCup(order.id);
+  const status = parked ? (parked.tea ? ' · STEEPING' : ' · SET ASIDE') : '';
+  writeText(record.customer, orderName(order).toUpperCase() + status);
   const size = orderSize(order);
   writeText(record.drink, `${size}${size ? '  ' : ''}${orderDrink(order)}`);
   const mods = orderMods(order);
+  if (ctxRef?.bar && order.food?.name) mods.unshift(order.food.name);
   const modSource = Array.isArray(order?.mods) ? order.mods : [];
   const hasNoFoam = modSource.some(mod => mod && typeof mod === 'object' && mod.id === 'noFoam')
     || mods.some(mod => mod.trim().toLowerCase() === 'no foam');
@@ -390,7 +393,7 @@ function refreshTicket(record, order) {
     ...(foam ? [{ label: foam, className: 'sb-mod-chip sb-foam-chip' }] : []),
     ...mods.map(mod => ({ label: mod, className: 'sb-mod-chip' })),
   ];
-  const shown = chips.slice(0, 4);
+  const shown = chips.slice(0, ctxRef?.bar ? 5 : 4);
   for (const chip of shown) record.mods.append(el('span', chip.className, chip.label));
   if (chips.length > shown.length) record.mods.append(el('span', 'sb-mod-chip sb-mod-more', `+${chips.length - shown.length}`));
   record.mods.hidden = chips.length === 0;
@@ -770,8 +773,7 @@ function resolveStationPosition(stationId) {
     if (copyStationAnchor(anchor)) return true;
   }
 
-  // CONTRACT.md names getStationAnchors(), but equipment is not currently on ctx;
-  // interactables are the HUD's import-free fallback until the coordinator exposes it.
+  // Fall back to interactable positions in partial scenes without anchors.
   const interactables = ctxRef?.interactables;
   if (!Array.isArray(interactables)) return false;
   for (const entry of interactables) {
@@ -905,7 +907,7 @@ function lostCount(state) {
 
 function updateStatsFrame() {
   const state = (statsExplicit && lastStatsState) || ctxRef?.state || lastStatsState || {};
-  writeText(nodes.statClock, clockText(state));
+  writeText(nodes.statClock, ctxRef?.session?.practice ? 'OPEN' : clockText(state));
   writeText(nodes.statCash, `£${money(state?.money)}`);
   writeText(nodes.statTips, `£${money(state?.tips)}`);
   writeText(nodes.statServed, String(Math.max(0, Math.floor(finite(state?.served, 0)))));
@@ -1067,9 +1069,15 @@ function renderCup(cup) {
   const lidded = Boolean(cup?.lid ?? cup?.lidded ?? cup?.hasLid);
   toggleClass(nodes.cupDrawing, 'sb-is-lidded', lidded);
   nodes.cupBadge.hidden = !lidded;
-  writeText(nodes.cupSize, renderable(cup?.size, 'CUP').toUpperCase());
+  const measure = Number.isFinite(cup.volume) ? ' · ' + Math.round(cup.volume) + ' ml' : '';
+  writeText(nodes.cupSize, renderable(cup?.size, 'CUP').toUpperCase() + measure);
   const foam = cupFoam(cup);
   const cupContentItems = cupContents(cup);
+  if (ctxRef?.bar) {
+    if (cup.milk) cupContentItems.unshift(cup.milk);
+    if (cup.flavours?.length) cupContentItems.unshift([...new Set(cup.flavours)].join(' + '));
+    if (cup.food) cupContentItems.unshift('bagged');
+  }
   const contents = [
     ...(foam ? [{ label: foam, className: 'sb-cup-content sb-foam-chip' }] : []),
     ...cupContentItems
@@ -1537,7 +1545,8 @@ function buildTouchControls() {
     if (actHoldTimer) clearTimeout(actHoldTimer);
     actHoldTimer = 0;
     toggleClass(act, 'sb-is-pressed', false);
-    if (wasHolding) emitInput('input:action', { action: 'interact', phase: 'holdEnd' });
+    if (wasHolding && !completed && ctxRef?.bar) ctxRef.player.cancelInput();
+    else if (wasHolding) emitInput('input:action', { action: 'interact', phase: 'holdEnd' });
     else if (completed) emitInput('input:action', { action: 'interact', phase: 'tap' });
     releaseCapture(act, pointerId);
   };
@@ -1688,7 +1697,8 @@ function onKeyDown(event) {
       requestTrainingToggle();
       return;
     }
-    if (event?.target === nodes.titleTrainingToggle) return;
+    if (event?.target === nodes.titleTrainingToggle || (ctxRef?.bar &&
+        ['SELECT', 'BUTTON', 'A'].includes(event.target?.tagName) && event.target !== nodes.titleStart)) return;
     if (!nodes.titleScreen?.hidden && (event?.code === 'Enter' || event?.code === 'Space')) {
       event.preventDefault?.();
       activateTitle();
@@ -1757,7 +1767,8 @@ function wireBus() {
     const notPerfect = payload?.correct === false || (hasScore && score < 1)
       || (!hasCorrect && !hasScore && Boolean(note || fix));
     const fault = notPerfect ? note : '';
-    addToast(text, true, fault, notPerfect ? fix : '');
+    addToast(ctxRef?.bar ? Math.round(score * 100) + '%  ·  ' + text : text,
+      !ctxRef?.bar || payload.correct, fault, notPerfect ? fix : '');
     if (fault) recentServedFault = { text: fault, at: timestamp() };
   });
   subscribe('order:lost', payload => {
