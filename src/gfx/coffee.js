@@ -94,6 +94,36 @@ export function surfacePixels(data, width, kind = 'rosetta') {
   }
 }
 
+// Draw one continuous zig-zag, turn a quarter turn and cross it again.
+// The two highlights follow the same centre line as the caramel.
+export function drizzle(c, radius, amount) {
+  c.save();
+  c.beginPath();
+  c.arc(0, 0, radius, 0, Math.PI * 2);
+  c.clip();
+  c.rotate(-0.45);
+  c.lineCap = c.lineJoin = 'round';
+  for (let pass = 0; pass < 2; pass++) {
+    const n = Math.floor(clamp(2 * amount - pass) * 224);
+    if (n <= 0) break;
+    c.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const x = 1.05 * Math.cos(7 * Math.PI * i / 224);
+      const y = -1 + 2 * i / 224 + 0.019 * Math.sin(i / 4);
+      if (i === 0) c.moveTo(radius * x, radius * y);
+      else c.lineTo(radius * x, radius * y);
+    }
+    c.lineWidth = radius * 0.07;
+    c.strokeStyle = '#984309c5'; c.stroke();
+    c.lineWidth = radius * 0.046;
+    c.strokeStyle = '#cf7024'; c.stroke();
+    c.lineWidth = radius * 0.012;
+    c.strokeStyle = '#ffcc83'; c.stroke();
+    c.rotate(Math.PI / 2);
+  }
+  c.restore();
+}
+
 // Small specular beads over the crema. A higher density around the rim
 // leaves the design crisp in the centre of the drink.
 export function coffeeSurface(kind, width = 256) {
@@ -103,7 +133,7 @@ export function coffeeSurface(kind, width = 256) {
   canvas.width = canvas.height = width;
   const c = canvas.getContext('2d');
   const img = c.createImageData(width, width);
-  surfacePixels(img.data, width, kind);
+  surfacePixels(img.data, width, kind === 'caramel' ? 'foam' : kind);
   c.putImageData(img, 0, 0);
   const rand = mulberry32(342);
   for (let i = 0; i < width * 1.6; i++) {
@@ -120,6 +150,10 @@ export function coffeeSurface(kind, width = 256) {
     c.lineWidth = radius * 0.31;
     c.strokeStyle = 'rgba(255,244,211,0.65)';
     c.stroke();
+  }
+  if (kind === 'caramel') {
+    c.translate(width / 2, width / 2);
+    drizzle(c, width / 2, 1);
   }
   cache.set(key, canvas);
   return canvas;

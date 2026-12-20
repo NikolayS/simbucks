@@ -1,4 +1,4 @@
-import { coffeeSurface } from '../gfx/coffee.js';
+import { coffeeSurface, drizzle } from '../gfx/coffee.js';
 import { mulberry32 } from '../core/rng.js';
 
 const tau = Math.PI * 2;
@@ -208,7 +208,10 @@ function drawPour(c, view) {
   const art = hold?.lowered ?? null;
   circle(c,0,0,99,linear(c,72,[[0,'#fff'],[1,'#b9ac90']]));
   circle(c,0,0,88,'#6d381e');
-  if (hold && hold.kind === 'milk') {
+  if (hold?.kind === 'drizzle' || (cup?.drizzleProgress && !view.shot)) {
+    disc(c,'foam',87);
+    drizzle(c,87,(cup.drizzleProgress || 0) + (hold?.kind === 'drizzle' ? hold.value : 0));
+  } else if (hold && hold.kind === 'milk') {
     disc(c, coffee ? 'plain' : matcha ? 'matcha' : 'foam',87);
     if (art != null && (coffee || matcha)) {
       const r = Math.min(87, (hold.value-art)*235);

@@ -272,6 +272,7 @@ export function startShift(ctx) {
   if (!state || typeof state !== 'object') return;
   Object.assign(state, createState(), {
     phase: 'playing',
+    realTimeBrewing: !!ctx.session?.realtime,
     nextFlight: ctx.session?.practice ? null : FLIGHTS[0],
   });
   // Re-resolve here so training toggles made mid-session carry into the next shift.
@@ -328,7 +329,9 @@ export function rankFor(state) {
   const perfect = Number.isFinite(state?.perfect) ? state.perfect : 0;
   const tips = Number.isFinite(state?.tips) ? state.tips : 0;
   const lost = Number.isFinite(state?.lost) ? state.lost : 0;
-  const points = served * 10 + perfect * 6 + tips * 8 - lost * 18;
+  // Long extractions reduce the possible number of orders in the same shift.
+  const pace = state?.realTimeBrewing && state?.barStats ? 2 : 1;
+  const points = (served * 10 + perfect * 6 + tips * 8) * pace - lost * 18;
   if (points >= 330) return 'Black Apron';
   if (points >= 180) return 'Coffee Master';
   return 'Green Apron';

@@ -63,12 +63,12 @@ const [tex, materials, audio, terminal, props, kiosk, equipment, people, menu, o
 
 const ctx = {
   THREE, scene, camera, renderer,
-  tex, mat: materials, audio, hud,
+  tex, mat: materials, audio, hud, equipment,
   bus: createBus(),
   rng: mulberry32(0xB4157A),
   layout: LAYOUT,
   menu, orders,
-  session: { classic: new URLSearchParams(location.search).has('classic') || !barista.createBar,
+  session: { classic: new URLSearchParams(location.search).has('classic') || !barista.createBar || !serviceUI.mountService,
     practice: '', realtime: false },
   paused: false,
   state: guard('state.create', () => gstate.createState?.() ?? {}, {}),
@@ -175,13 +175,21 @@ if (envMap) scene.environment = envMap;
 const pipeline = guard('render.pipeline', () => renderMod.createRenderPipeline?.(ctx), null);
 ctx.pipeline = pipeline;
 const draw = () => {
-  if (pipeline?.render) { try { return pipeline.render(); } catch (e) { report('pipeline.render', e); ctx.pipeline = null; } }
+  if (ctx.pipeline?.render) { try { return ctx.pipeline.render(); } catch (e) { report('pipeline.render', e); ctx.pipeline = null; } }
   renderer.render(scene, camera);
 };
 
 // The shift must not begin until the player dismisses the title card, or the
 // clock (and the queue) runs while they are still reading the controls.
-const beginShift = () => guard('state.start', () => gstate.startShift?.(ctx));
+const beginShift = () => guard('state.start', () => {
+  // Keep the art seed stable while varying the queue and drink requests.
+  if (!ctx.session.classic) {
+    const seed = new URLSearchParams(location.search).get('seed');
+    ctx.session.seed = (seed !== null && Number.isFinite(+seed) ? +seed : Date.now()) >>> 0;
+    ctx.rng = mulberry32(ctx.session.seed);
+  }
+  gstate.startShift?.(ctx);
+});
 if (typeof hud.showTitle === 'function') guard('hud.showTitle', () => hud.showTitle(beginShift));
 else beginShift();
 
@@ -204,9 +212,14 @@ function frame(dt, t) {
 }
 
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.15);
   if (ctx.paused) return;
-  frame(dt, clock.elapsedTime);
+  // The barista title is opaque. Warm the renderer once behind it.
+  if (ctx.bar && ctx.state.phase === 'title' && frames) return;
+  const steps = Math.max(1, Math.ceil(dt / 0.05));
+  for (let i = 1; i <= steps; i++) {
+    frame(dt / steps, clock.elapsedTime - dt * (1 - i / steps));
+  }
   draw();
   acc += dt; frames++;
   if (acc > 1) { ctx.fps = Math.round(frames / acc); acc = 0; frames = 0; }

@@ -113,6 +113,8 @@ export function liveBar(ctx, group, materials, ownedMaterials, ownedTextures) {
   mesh('sleeve',new THREE.CylinderGeometry(0.043,0.038,0.05,28),materials.cardboard,0,0.064,0,pickup);
   mesh('lid',cylinder(0.048,0.011),materials.black,0,0.133,0,pickup);
   const bag = mesh('bag',box(0.134,0.205,0.09),materials.cardboard,-0.16,0.102,0,pickup);
+  const beans = group.getObjectByName('equip.grinder.beans');
+  const beanY = beans?.position.y;
   const needles = group.getObjectByName('equip.espresso.gaugeNeedles');
   let nextRefresh = -1;
   const phase = ['IDLE','LOCKED','BREWING','READY','FLUSH'];
@@ -146,6 +148,11 @@ export function liveBar(ctx, group, materials, ownedMaterials, ownedTextures) {
       needles.setMatrixAt(0,dummy.matrix);
       needles.instanceMatrix.needsUpdate = true;
     }
+    if (beans && bar) {
+      const fill = Math.min(1, Math.max(0.01, (bar.stock.remaining.beans - (hold?.dose || 0)) / 180));
+      beans.scale.y = fill;
+      beans.position.y = beanY - (1 - fill) * 0.0675;
+    }
     tray.visible = hold?.kind === 'dose';
     if (tray.visible) {
       grounds.scale.y = Math.min(1,hold.value);
@@ -159,7 +166,7 @@ export function liveBar(ctx, group, materials, ownedMaterials, ownedTextures) {
     milk.visible = !!jug;
     ripple.visible = jug?.stage === 'air' || jug?.stage === 'roll';
     if (jug) {
-      milk.position.y = y + 0.112 + Math.min(0.05,jug.airSeconds*0.012);
+      milk.position.y = y + 0.052 + Math.min(0.11, jug.volume / 650 * 0.11 * (1 + jug.airSeconds * 0.1));
       ripple.position.y = milk.position.y+0.002;
       ripple.scale.setScalar(0.9+0.2*Math.sin(13*t));
     }

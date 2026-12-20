@@ -773,8 +773,7 @@ function resolveStationPosition(stationId) {
     if (copyStationAnchor(anchor)) return true;
   }
 
-  // CONTRACT.md names getStationAnchors(), but equipment is not currently on ctx;
-  // interactables are the HUD's import-free fallback until the coordinator exposes it.
+  // Fall back to interactable positions in partial scenes without anchors.
   const interactables = ctxRef?.interactables;
   if (!Array.isArray(interactables)) return false;
   for (const entry of interactables) {

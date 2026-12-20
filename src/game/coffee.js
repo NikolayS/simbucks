@@ -1,5 +1,6 @@
 // House recipes and small, deterministic process models. These are game tuning
 // curves, not measurements of a particular grinder, boiler or roast.
+import { practiceChanges } from './orders.js';
 import { getDrink, recipeFor, SIZES, sizeDelta } from './menu.js';
 
 export const between = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -7,9 +8,9 @@ export const unit = x => between(x, 0, 1);
 export const round = x => Math.round(x * 10) / 10;
 export const capacity = id => SIZES.find(size => size.id === id)?.ml ?? 354;
 export const FLAVOURS = ['vanilla', 'caramel', 'mocha', 'chai', 'matcha', 'hazelnut', 'gingerbread'];
-export const AIR = { none: [0, 3], wet: [6, 14], micro: [16, 24], dry: [27, 39] };
+export const AIR = { none: [0, 3], wet: [14, 22], micro: [5, 11], dry: [27, 39] };
 export const targetTemp = extra => extra ? [69, 73] : [60, 66];
-export const foamFor = air => air < 4.5 ? 'none' : air < 15 ? 'wet' : air < 25.5 ? 'micro' : 'dry';
+export const foamFor = air => air < 4 ? 'none' : air < 12.5 ? 'micro' : air < 24.5 ? 'wet' : 'dry';
 
 export function band(x, [a, b], tolerance) {
   return unit(1 - Math.max(0, a - x, x - b) / tolerance);
@@ -40,7 +41,9 @@ export function extraction(puck, seconds) {
     : resistance < 0.86 ? 'Fast flow · grind finer'
     : resistance > 1.18 ? 'Slow flow · grind coarser'
     : ratio < 1.85 ? 'Short yield · let it run longer'
-    : ratio > 2.15 ? 'Long yield · stop sooner' : 'Balanced · sweet finish';
+    : ratio > 2.15 ? 'Long yield · stop sooner'
+    : seconds < 24 ? 'Quick extraction · try a finer grind'
+    : seconds > 30 ? 'Long extraction · try a coarser grind' : 'Balanced · sweet finish';
   return { seconds, grams, bar, flow, ratio, quality, advice, leak, dose, dial, force, level };
 }
 
@@ -49,17 +52,20 @@ export function texture(jug) {
   // which the rolling phase can only partially break up.
   const air = jug.airSeconds * (jug.milk === 'oat' ? 8.5 : 10);
   const foam = foamFor(air);
-  const rough = Math.max(0, air - 39) * 0.032 + Math.max(0, 1.4 - jug.rollSeconds) * 0.45;
+  const separation = Math.max(0, (jug.restSeconds || 0) - 18) / 65;
+  const rough = Math.max(0, air - 39) * 0.032 + Math.max(0, 1.4 - jug.rollSeconds) * 0.45 + separation;
   const temp = jug.temp;
-  return { air, foam, temp, milk: jug.milk, silk: unit(1 - rough), scorched: temp >= 75 };
+  return { air, foam, temp, milk: jug.milk, silk: unit(1 - rough), separation, scorched: jug.scorched || temp >= 75 };
 }
 
-export function practiceOrder(id, number, t0) {
+export function practiceOrder(id, number, t0, options = {}) {
   const drink = getDrink(id) || getDrink('latte');
-  const size = drink.size[0] === 'short' ? 'short' : 'tall';
+  const size = drink.size.includes(options.size) ? options.size : drink.size[0];
+  const steps = recipeFor(drink, size).map(step => ({ ...step }));
+  const mods = practiceChanges(drink, steps, options.change);
   return { id: 'bench-' + number, drink, name: 'PRACTICE', size, t0,
-    price: drink.price + sizeDelta(size), patience: Infinity, patienceFrac: 1,
-    steps: recipeFor(drink, size), mods: [], food: null };
+    price: drink.price + sizeDelta(size) + (mods[0]?.price || 0), patience: Infinity, patienceFrac: 1,
+    steps, mods, food: null };
 }
 
 // The classic menu's "superauto" shortcut is a machine choice, not an
@@ -121,19 +127,22 @@ export function grade(order, cup, elapsed) {
     if (shot.quality < 0.995) fault('extraction', 'Extraction', 0.76 * (1 - shot.quality), shot.advice);
     if (shot.wait > 25) fault('crema', 'Faded crema', Math.min(0.15, (shot.wait - 25) / 180), 'Transfer the espresso sooner.');
   }
-  if ((cup.milk ?? null) !== target.milk) fault('wrongMilk', 'Wrong milk', 1, `Ticket wants ${target.milk ?? 'no'} milk.`);
+  if (target.milk && !cup.milk) fault('missingMilk', 'Missing milk', 1, 'Remove the lid and add milk.');
+  else if ((cup.milk ?? null) !== target.milk) fault('wrongMilk', 'Wrong milk', 1, `Ticket wants ${target.milk ?? 'no'} milk.`);
   if (target.foam) {
     if (!cup.texture) fault('cold', 'Unsteamed milk', 0.5, 'Steam before pouring.');
     else {
       const m = cup.texture;
       if (m.foam !== target.foam) fault('wrongFoam', 'Foam depth', 0.24, `Aim for ${AIR[target.foam].join('–')}% air, you made ${Math.round(m.air)}%.`);
-      if (m.silk < 1) fault('silk', 'Large bubbles', 0.18 * (1 - m.silk), 'Submerge sooner and roll the milk.');
-      const heat = band(m.temp, target.temp, 12);
+      if (m.separation) fault('silk','Separated milk', 0.18 * (1 - m.silk), 'Pour promptly after steaming.');
+      else if (m.silk < 1) fault('silk', 'Large bubbles', 0.18 * (1 - m.silk), 'Submerge sooner and roll the milk.');
+      const heat = m.scorched ? 0 : band(m.temp, target.temp, 12);
       if (heat < 1) fault('milkTemp', m.scorched ? 'Scorched milk' : 'Milk temperature', m.scorched ? 0.55 : 0.32 * (1 - heat),
         `Milk finished at ${Math.round(m.temp)} °C. Aim for ${target.temp.join('–')} °C including 2 °C carryover.`);
       if ((target.matcha || (target.coffee && !target.onTop)) && cup.art < 0.5 && !['none','dry'].includes(target.foam)) fault('pour', 'Pour control', 0.06, 'Lower the spout when the cup is about two-thirds full.');
     }
   } else if (cup.texture) fault('hot', 'Steamed milk', 0.35, 'Use cold milk over ice.');
+  if (target.onTop && !cup.drizzle) fault('drizzle', 'Caramel finish', 0.22, 'After the shots, hold at the syrup rack to drizzle caramel over the foam.');
   if (target.onTop && !cup.onTop) fault('layers', 'Lost layers', 0.26, 'Pour the shots over the milk.');
   if (!target.onTop && cup.onTop) fault('layers', 'Shot on top', 0.14, 'Pour milk over the espresso.');
   if (c.syrup !== target.pumps || cup.flavours.some(f => f !== target.flavour))

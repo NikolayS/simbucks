@@ -1,3 +1,4 @@
+import { createStock, pitcherFill, steamRate } from './supplies.js';
 import { FOOD, SIZES } from './menu.js';
 import { AIR, FLAVOURS, addLiquid, band, between, extraction, grade, newCup, practiceOrder,
   recipe, round, texture, unit } from './coffee.js';
@@ -24,8 +25,11 @@ export function createBar(ctx) {
   const bus = ctx.bus;
   const queue = [];
   const parked = new Map();
+  const log = [];
+  const stock = createStock();
   let cup, puck, jug, shot, hold, auto, tea;
   let time = 0, sequence = 0, lastGuide = '', lastSound = '', voice;
+  let cancelled = false;
   let dirtyGroup = false, dirtyWand = false, dial = 5, lastPull, result;
   let size = 'grande', milk = 'whole', flavour = 'vanilla', food = FOOD[0], sink = SINK[0], program = AUTO[0];
   const stats = { shots: 0, dialled: 0, art: 0, rosettas: 0, waste: 0, discarded: 0, points: 0, streak: 0, best: 0 };
@@ -57,7 +61,7 @@ export function createBar(ctx) {
 
   function showHands() {
     let item = null;
-    if (jug) item = { kind: 'pitcher', milk: 0.7, temp: jug.temp, steaming: jug.temp > 42 };
+    if (jug) item = { kind: 'pitcher', milk: unit(jug.volume / 650 * (1 + texture(jug).air / 100)), temp: jug.temp, steaming: jug.temp > 42 };
     else if (puck && !puck.locked) item = { kind: 'portafilter', dosed: puck.dose > 0, quality: puck.level ? 1 : 0.5 };
     else if (cup && !auto) item = { ...cup, kind: 'cup' };
     bus.emit('hand:item', { item });
@@ -78,6 +82,7 @@ export function createBar(ctx) {
 
   function resetWork() {
     if (jug && jug.stage !== 'cold') dirtyWand = true;
+    if (jug) stock.wasteMilk += jug.volume;
     if (puck?.locked) dirtyGroup = true;
     cup = puck = jug = shot = hold = auto = tea = null;
     syncCup();
@@ -98,20 +103,28 @@ export function createBar(ctx) {
 
   function newPracticeTicket() {
     pendingPractice = 0;
-    bus.emit('order:new', { order: practiceOrder(ctx.session.practice, ++sequence, time) });
+    bus.emit('order:new', { order: practiceOrder(ctx.session.practice, ++sequence, time, ctx.session.drill) });
   }
 
   bus.on('shift:start', () => {
     queue.length = 0;
     parked.clear();
     resetWork();
+    log.length = 0;
+    for (const key of Object.keys(stats)) stats[key] = 0;
+    stock.reset();
+    size = 'grande'; milk = MILK[0]; flavour = FLAVOURS[0]; food = FOOD[0]; sink = SINK[0]; program = AUTO[0];
+    cancelled = false;
+    sequence = pendingPractice = 0;
+    dial = 5;
+    lastPull = result = null;
     dirtyGroup = dirtyWand = false;
     time = 0;
     ctx.state.barStats = stats;
     if (practice()) newPracticeTicket();
     else updateTicket();
   });
-  bus.on('shift:end', () => { syncSound(); });
+  bus.on('shift:end', () => { ctx.player?.cancelInput?.(); syncSound(); });
   bus.on('bar:pause', syncSound);
   bus.on('order:new', ({ order }) => {
     if (!order || queue.some(o => o.id === order.id)) return;
@@ -121,7 +134,11 @@ export function createBar(ctx) {
   bus.on('order:lost', ({ order }) => {
     const i = queue.findIndex(o => o.id === order?.id);
     if (i < 0) return;
-    if (i === 0) { if (cup) stats.discarded++; resetWork(); }
+    if (i === 0) {
+      if (cup) stats.discarded++;
+      if (hold) cancelled = true;
+      resetWork();
+    }
     if (parked.delete(order.id)) stats.discarded++;
     stats.streak = 0;
     queue.splice(i, 1);
@@ -160,6 +177,13 @@ export function createBar(ctx) {
     if (id === 'cupStack') size = cycle(SIZES.map(s => s.id), size, by);
     else if (id === 'grinder' && !puck?.dose) dial = between(dial + 0.5 * by, 1, 9);
     else if (id === 'steamWand' && !jug && !dirtyWand) milk = cycle(MILK, milk, by);
+    else if (id === 'steamWand' && jug?.stage === 'cold') {
+      const volume = between(jug.volume + by * 25,150,600);
+      if (volume > jug.volume && !stock.draw(milk,volume - jug.volume)) return say('Carton empty · use this fill or discard to restock', false);
+      if (volume < jug.volume) stock.wasteMilk += jug.volume - volume;
+      jug.volume = volume;
+      showHands();
+    }
     else if (id === 'syrupRack') flavour = cycle(FLAVOURS, flavour, by);
     else if (id === 'pastry') food = cycle(FOOD, food, by);
     else if (id === 'sink' && !tea) sink = cycle(SINK, sink, by);
@@ -181,6 +205,8 @@ export function createBar(ctx) {
     shot.stopped = time;
     lastPull = shot.reading;
     stats.shots++;
+    log.unshift({ ...lastPull, zero: puck.zero, drink: queue[0].drink.name, time, used: false });
+    if (log.length > 8) log.pop();
     if (lastPull.quality >= 0.95) stats.dialled++;
     say(`${g(lastPull.grams)} · ${round(lastPull.seconds)} s · ${lastPull.advice}`, lastPull.quality >= 0.75);
     sfx('beep');
@@ -216,6 +242,7 @@ export function createBar(ctx) {
       if (shot.reading.grams < 5) return say('Almost no flow · discard with Q and grind coarser', false);
       const reading = shot.reading, wait = time - shot.stopped;
       shot = puck = null;
+      if (log[0]) log[0].used = true;
       dirtyGroup = true;
       transfer(reading, 2, false, wait);
     }
@@ -224,6 +251,8 @@ export function createBar(ctx) {
   function finishMilk() {
     jug.temp += 2;
     jug.stage = 'rest';
+    jug.restSeconds = 0;
+    jug.scorched = jug.temp >= 75;
     dirtyWand = true;
     showHands();
     sfx('beep');
@@ -236,7 +265,10 @@ export function createBar(ctx) {
       return say('Wand wiped and purged');
     }
     if (!jug) {
-      jug = { milk, temp: 5, stage: 'cold', airSeconds: 0, rollSeconds: 0 };
+      const volume = pitcherFill(fillLine('milk'), target.foam);
+      if (stock.remaining[milk] < volume && practice()) stock.refill(milk);
+      if (!stock.draw(milk,volume)) return say('Hold to open a fresh carton', false);
+      jug = { milk, volume, temp: 5, stage: 'cold', airSeconds: 0, rollSeconds: 0 };
       showHands(); gesture('tap'); sfx('beep');
     } else if (jug.stage === 'cold') {
       if (cup.iced) return say('Hold to pour cold milk');
@@ -252,6 +284,7 @@ export function createBar(ctx) {
     if (hold) hold = null;
     if (jug) {
       if (jug.stage !== 'cold') dirtyWand = true;
+      stock.wasteMilk += jug.volume;
       jug = null;
       stats.waste++;
       say('Pitcher rinsed · cup kept');
@@ -280,10 +313,11 @@ export function createBar(ctx) {
   function serve() {
     if (!cup?.lidded) return say('Snap the lid on first', false);
     const order = queue[0];
+    if (target.milk && !cup.milk) return say('Remove lid and add ' + target.milk + ' milk', false);
     if (target.food !== cup.food) return say('Check the bakery item on the ticket', false);
     const report = grade(order, cup, time - order.t0);
     if (report.faults.some(f => f.code === 'beans' || f.code === 'wrongMilk')) {
-      return say(report.tip_text + ' Discard with Q and remake.', false);
+      return say((report.faults.some(f => f.code === 'wrongMilk') ? 'Wrong milk.' : 'Wrong beans.') + ' Discard with Q and remake.', false);
     }
     // A bad cup can be remade before the passenger is charged.
     if (!report.correct && cup.warned !== true) {
@@ -330,7 +364,7 @@ export function createBar(ctx) {
     if (cup.lidded) return say('Remove the lid first', false);
     if (id === 'espresso' && (!jug || shot)) return espresso();
     if (id === 'grinder' && puck && !puck.locked) {
-      if (!puck.dose) return say('Hold to dose');
+      if (!puck.dose) return say(replenish(id) ? 'Hold to refill beans' : 'Hold to dose');
       if (puck.force) return say('Lock in at the group head');
       puck.level = true;
       gesture('shake'); sfx('thunk', 0.4);
@@ -341,6 +375,7 @@ export function createBar(ctx) {
     if (jug) return say('Finish the pitcher or discard it', false);
     switch (id) {
       case 'syrupRack':
+        if (readyForDrizzle()) return say('Select caramel and hold to drizzle');
         if (cup.flavours.length >= 8) return say('Eight measures already', false);
         cup.flavours.push(flavour);
         cup.contents.syrup++;
@@ -375,6 +410,10 @@ export function createBar(ctx) {
   }
 
 
+  function readyForDrizzle() {
+    return target?.onTop && cup?.contents.milk && cup.contents.espresso >= target.shots && !cup.drizzle;
+  }
+
   function fillLine(kind) {
     if (kind === 'water' && target.matcha) return 45;
     const shotsLeft = Math.max(0, target.shots - cup.contents.espresso);
@@ -382,13 +421,23 @@ export function createBar(ctx) {
     return Math.max(1, cup.capacity * 0.94 - cup.volume - shotsLeft * 18 - syrupLeft * 6);
   }
 
+  function replenish(id) {
+    if (practice() || !cup || cup.lidded) return null;
+    if (id === 'grinder' && puck && !puck.dose && stock.remaining.beans < 24) return 'beans';
+    if (id === 'steamWand' && (!puck || puck.locked) && !jug && !dirtyWand &&
+        stock.remaining[milk] < pitcherFill(fillLine('milk'), target.foam)) return milk;
+    return null;
+  }
+
   function holdKind(id) {
     if (!cup || cup.lidded || auto) return null;
+    if (replenish(id)) return 'refill';
     if (id === 'grinder' && puck && !puck.locked && !puck.force) return puck.dose ? 'tamp' : 'dose';
     if (puck && !puck.locked) return null;
     if (id === 'steamWand' && jug && !dirtyWand &&
         (jug.stage === 'rest' || (cup.iced && jug.stage === 'cold'))) return 'milk';
     if (jug) return null;
+    if (id === 'syrupRack' && readyForDrizzle() && flavour === 'caramel') return 'drizzle';
     if (id === 'sink' && !tea) {
       if (sink === 'Hot water') return 'water';
       if (sink === 'Matcha whisk' && cup.contents.water && cup.flavours.includes('matcha')) return 'whisk';
@@ -403,7 +452,7 @@ export function createBar(ctx) {
     if (!kind) return;
     const line = fillLine(kind);
     const seconds = {
-      dose: 3.2, tamp: 1.2, milk: 3.4, water: 2.5, coldBrew: 2.8, whisk: 1.65, blend: 3.5,
+      drizzle: 2.4, refill: 1.6, dose: 3.2, tamp: 1.2, milk: 3.4, water: 2.5, coldBrew: 2.8, whisk: 1.65, blend: 3.5,
     }[kind];
     hold = { id, kind, line, seconds, elapsed: between(dt || 0, 0, 0.25), value: 0 };
     if (kind === 'tamp') gesture('tamp');
@@ -425,10 +474,26 @@ export function createBar(ctx) {
   }
 
   function finishHold() {
-    const { kind, value, line, dose, force, lowered, strokes } = hold;
+    const { id, kind, value, line, dose, force, lowered, strokes } = hold;
     hold = null;
-    const ml = round(line * value);
-    if (kind === 'dose') {
+    let ml = round(line * value);
+    if (kind === 'refill') {
+      const key = replenish(id);
+      if (key && value >= 0.94) {
+        stock.refill(key);
+        sfx('pageturn');
+        say(key === 'beans' ? 'Hopper refilled' : 'Fresh ' + key + ' carton open');
+      } else say('Keep holding to restock', false);
+    } else if (kind === 'drizzle') {
+      cup.drizzleProgress = Math.min(1, (cup.drizzleProgress ?? 0) + value);
+      cup.drizzle = cup.drizzleProgress >= 0.92;
+      addLiquid(cup, 5 * value, 20);
+      if (cup.drizzle) { say('Caramel lattice'); sfx('ding'); }
+      else say('Hold again to complete the pattern');
+      syncCup();
+    } else if (kind === 'dose') {
+      if (stock.remaining.beans < dose && practice()) stock.refill('beans');
+      stock.draw('beans',round(dose));
       puck.dose = round(dose);
       puck.dial = dial;
       showHands();
@@ -438,6 +503,13 @@ export function createBar(ctx) {
       gesture('tamp'); sfx('thunk');
       if (!puck.level) say('Uneven bed · expect channeling', false);
     } else if (kind === 'milk') {
+      const expansion = 1 + texture(jug).air / 100;
+      const available = jug.volume * expansion;
+      if (ml > available) {
+        ml = available;
+        if (ml < 0.93 * line) say('Pitcher empty · add more milk', false);
+      }
+      stock.wasteMilk += Math.max(0, jug.volume - ml / expansion);
       if (jug.stage === 'rest') {
         const m = texture(jug);
         cup.texture = m;
@@ -449,7 +521,7 @@ export function createBar(ctx) {
             * band(m.temp, [58, 73], 7) : 0;
         cup.contents.foam += round(ml * m.air / (100 + m.air));
       }
-      cup.milk = jug.milk;
+      cup.milk = cup.milk && cup.milk !== jug.milk ? 'mixed' : jug.milk;
       cup.contents.milk += ml;
       addLiquid(cup, ml, jug.temp);
       jug = null;
@@ -495,6 +567,7 @@ export function createBar(ctx) {
       return ready('steamWand', 'Pour the milk', cup.iced ? 'Hold to the fill line' : 'Hold to pour · lower spout at 60% for a heart');
     }
     if (puck) {
+      if (replenish('grinder')) return ready('grinder','Refill beans','Hold to top up the hopper');
       if (!puck.dose) return ready('grinder', 'Weigh 18 g', 'Adjust grind if needed · hold to dose');
       if (!puck.force && !puck.level) return ready('grinder', 'Distribute', 'Tap to level the grounds');
       if (!puck.force) return ready('grinder', 'Tamp level', 'Hold to 12–18 kg, then release');
@@ -517,8 +590,12 @@ export function createBar(ctx) {
     if (t.tea && !c.tea) return ready('sink', 'Add tea bag', 'Select tea bag and tap to steep');
     if (t.matcha && !cup.whisked) return ready('sink', 'Whisk the matcha', 'Select matcha whisk and hold until smooth');
     if (t.coldBrew && !c.coldBrew) return ready('coldBrewTap', 'Cold brew', 'Hold to the fill line');
-    if (t.milk && !c.milk) return ready('steamWand', dirtyWand ? 'Clean the wand' : `${label(t.milk)} milk`,
+    if (t.milk && (!c.milk || fillLine('milk') > 0.065 * cup.capacity)) {
+      if (milk === t.milk && replenish('steamWand')) return ready('steamWand','Fresh carton','Hold to open the next carton');
+      return ready('steamWand', dirtyWand ? 'Clean the wand' : `${label(t.milk)} milk`,
       dirtyWand ? 'Tap to wipe and purge' : 'Select milk and tap to fill the pitcher');
+    }
+    if (readyForDrizzle()) return ready('syrupRack', 'Caramel finish', 'Select caramel and hold to draw a lattice');
     if (t.blended && !cup.blended) return ready('blender', 'Blend', 'Hold until the ice is smooth');
     return ready('lid', 'Snap the lid on', 'Press L or tap Lid');
   }
@@ -529,6 +606,7 @@ export function createBar(ctx) {
     if (id === 'cupStack' && !cup) return label(size) + ' · ' + SIZES.find(s => s.id === size).ml + ' ml';
     if (id === 'grinder' && !puck?.dose) return 'Grind ' + dialNumber(dial);
     if (id === 'steamWand' && !jug && !dirtyWand) return label(milk) + ' milk';
+    if (id === 'steamWand' && jug?.stage === 'cold') return jug.volume + ' ml';
     if (id === 'syrupRack') return label(flavour);
     if (id === 'sink' && !tea) return sink;
     if (id === 'pastry') return food.name;
@@ -545,6 +623,7 @@ export function createBar(ctx) {
     if (id === 'handoff') return cup.lidded ? 'Call ' + queue[0].name : 'Lid the cup first';
     if (cup.lidded) return 'Remove lid to edit';
     if (auto) return 'Brewing…';
+    if (replenish(id)) return id === 'grinder' ? 'Hold to refill hopper' : 'Hold to open carton';
     if (id === 'grinder') return !puck ? 'Take portafilter first' : !puck.dose ? 'Hold to dose'
       : puck.force ? 'Go to group head' : puck.level ? 'Hold to tamp' : 'Distribute grounds';
     if (id === 'espresso') return dirtyGroup ? 'Knock out & flush' : !puck ? 'Take portafilter'
@@ -555,6 +634,7 @@ export function createBar(ctx) {
         : jug.stage === 'rest' || cup.iced ? 'Hold to pour milk' : 'Start steam';
     if (id === 'sink') return tea ? 'Lift bag' : sink === SINK[0] ? 'Hold to pour' : sink === SINK[1] ? 'Add bag' : 'Hold to whisk';
     if (id === 'iceWell') return 'Scoop ice';
+    if (id === 'syrupRack' && readyForDrizzle()) return flavour === 'caramel' ? 'Hold to drizzle' : 'Select caramel to finish';
     if (id === 'syrupRack') return 'Add one measure';
     if (id === 'coldBrewTap') return 'Hold to pour';
     if (id === 'blender') return 'Hold to blend';
@@ -573,6 +653,12 @@ export function createBar(ctx) {
     }
     if (hold) {
       const h = hold;
+      if (h.kind === 'refill') return gauge(h.id,'Restock',percent(unit(h.value)),
+        h.id === 'grinder' ? 'House espresso' : label(milk) + ' milk',h.value >= 0.94 ? 'Release' : 'Keep holding',h.value,1,[0.94,1.28]);
+      if (h.kind === 'drizzle') {
+        const n = (cup.drizzleProgress ?? 0) + h.value;
+        return gauge('drizzle','Caramel',percent(unit(n)),'Crosshatch',n >= 0.92 ? 'Release' : 'Keep holding',n,1,[0.92,1.28]);
+      }
       if (h.kind === 'dose') return gauge('grinder','Dose', g(h.dose), 'Grind ' + dialNumber(dial),
         'Release at 18 g', h.dose, 24, [17.5, 18.5]);
       if (h.kind === 'tamp') return gauge('tamp','Tamp', round(h.force) + ' kg', puck.level ? 'Level bed' : 'Uneven bed',
@@ -580,6 +666,11 @@ export function createBar(ctx) {
       if (h.kind === 'whisk' || h.kind === 'blend') return gauge(h.kind, h.kind === 'whisk' ? 'Whisk' : 'Blend',
         percent(unit(h.value)), 'Mix until smooth', h.value >= 0.94 ? 'Release' : 'Keep holding', h.value, 1, [0.94, 1.28]);
       const paint = h.kind === 'milk' && jug.stage === 'rest' && !cup.iced;
+      if (h.kind === 'milk' && h.line * h.value > jug.volume * (1 + texture(jug).air / 100)) {
+        const actual = jug.volume * (1 + texture(jug).air / 100);
+        return gauge('milk','Pitcher empty', Math.round(actual) + ' ml','Target ' + Math.round(h.line) + ' ml',
+          'Release',actual,h.line*1.22,[h.line*0.945,h.line*1.04]);
+      }
       return gauge(h.kind, h.kind === 'milk' ? 'Milk pour' : h.kind === 'water' ? 'Water' : 'Cold brew',
         Math.round(h.line * h.value) + ' ml', `${percent(h.value)} · ${Math.round(h.line)} ml target`,
         paint && h.lowered == null && h.value < 0.8 ? 'Lower spout at 60% · release at 100%' : h.lowered != null && paint
@@ -594,10 +685,10 @@ export function createBar(ctx) {
       if (jug.stage === 'roll') return gauge('roll','Roll', temp(m.temp), `${m.foam} · +2 °C after stop`,
         `Tap at ${target.temp[0]-2}–${target.temp[1]-2} °C`, m.temp, 82, target.temp.map(t => t - 2));
       return { ...base, visual: 'steamWand', name: label(m.milk) + ' milk', value: temp(m.temp),
-        detail: jug.stage === 'cold' ? 'Chilled pitcher' : m.scorched ? 'Scorched · discard' : m.foam + ' · ' + percent(m.silk) + ' silk',
+        detail: jug.stage === 'cold' ? 'Chilled · ' + pitcherFill(fillLine('milk'),target.foam) + ' ml suggested' : m.scorched ? 'Scorched · discard' : m.foam + ' · ' + percent(m.silk) + ' silk',
         action: hint('steamWand') };
     }
-    if (shot) {
+    if (shot && (!id || id === 'espresso')) {
       const r = shot.reading;
       return gauge('espresso', shot.running ? (r.grams < 0.1 ? 'Pre-infusion' : 'Extraction') : 'Shot ready',
         g(r.grams), `${r.seconds.toFixed(1)} s · ${r.bar.toFixed(1)} bar · 1:${r.ratio.toFixed(1)}`,
@@ -605,10 +696,11 @@ export function createBar(ctx) {
     }
     if (auto) return gauge('espresso', auto.program, auto.remaining.toFixed(1) + ' s', 'Automatic', 'Brewing…',
       1 - auto.remaining / (slow() ? 18 : 3.6), 1, [0.95, 1]);
-    if (tea) return gauge('tea','Steep', `${Math.floor(tea.seconds / 60)}:${String(Math.floor(tea.seconds % 60)).padStart(2,'0')}`,
+    if (tea && (!id || id === 'sink')) return gauge('tea','Steep', `${Math.floor(tea.seconds / 60)}:${String(Math.floor(tea.seconds % 60)).padStart(2,'0')}`,
       'English breakfast', 'Tap to lift at 3:00–4:30', tea.seconds, 330, [180, 270]);
     if (id === 'grinder' && puck) return { ...base, value: g(puck.dose), visual: puck.dose ? 'tamp' : 'grinder',
-      detail: puck.dose ? (puck.level ? 'Level bed' : 'Loose grounds') : lastPull?.advice || '← finer   ·   coarser →' };
+      detail: puck.dose ? (puck.level ? 'Level bed' : 'Loose grounds') : g(stock.remaining.beans) + ' left · ' + (lastPull?.advice || '← finer   coarser →') };
+    if (id === 'steamWand' && !dirtyWand) base.detail = stock.remaining[milk] + ' ml left';
     if (id === 'syrupRack') base.detail = cup ? `${cup.flavours.length} measures in cup` : '';
     if (id === 'espresso' && puck) base.detail = `${g(puck.dose)} · ${puck.force} kg`;
     if (id === 'handoff' && cup) base.detail = `${Math.round(cup.volume)} ml · ${temp(cup.temp || 20)}`;
@@ -627,7 +719,6 @@ export function createBar(ctx) {
     syncSound();
   }
 
-  let cancelled = false;
   bus.on('interact', ({ id, phase, dt }) => {
     if (!playing()) return;
     if (id === 'drop' && hold) cancelled = true;
@@ -672,8 +763,12 @@ export function createBar(ctx) {
       if (prev.grams < 1 && shot.reading.grams >= 1) sfx('pour', 0.42);
       if (shot.reading.grams >= 75 || shot.reading.seconds >= 48) stopPump();
     }
+    if (jug?.stage === 'rest' && hold?.kind !== 'milk') {
+      jug.restSeconds += dt;
+      jug.temp = 20 + (jug.temp-20) * Math.exp(-dt * 0.0035);
+    }
     if (jug?.stage === 'air' || jug?.stage === 'roll') {
-      const heat = slow() ? 2.7 : 10;
+      const heat = steamRate(jug.volume,slow());
       jug.temp = Math.min(84, jug.temp + dt * heat);
       const delta = dt * heat / 10;
       if (jug.stage === 'air') jug.airSeconds += delta;
@@ -694,7 +789,7 @@ export function createBar(ctx) {
   const api = {
     update,
     register(list) { entries = list; refresh(); },
-    instrument, stats, queue, tillReady: false,
+    instrument, stats, stock, queue, log, tillReady: false,
     parkedCup: id => parked.get(id),
     get guide() { return guide; },
     get target() { return target; },

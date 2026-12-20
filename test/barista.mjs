@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { createBus } from '../src/core/bus.js';
 import { mulberry32 } from '../src/core/rng.js';
 import { DRINKS } from '../src/game/menu.js';
-import { makeOrder } from '../src/game/orders.js';
+import { makeOrder, practiceOptions } from '../src/game/orders.js';
 import { createBar } from '../src/game/bar.js';
 import { AIR, extraction, practiceOrder } from '../src/game/coffee.js';
+
+import { steamRate } from '../src/game/supplies.js';
 
 const baseline = { level: true, dial: 5, zero: 5, force: 15, dose: 18 };
 const shot = (patch = {}, t = 25) => extraction({ ...baseline, ...patch }, t);
@@ -76,7 +78,7 @@ function bench(order, realtime = false) {
         act('steamWand');
         const [min, max] = AIR[t.foam];
         const air = (min + max) / 2 / (t.milk === 'oat' ? 8.5 : 10);
-        const heat = realtime ? 2.7 : 10;
+        const heat = steamRate(bar.view.jug.volume, realtime);
         bar.update(air * 10 / heat);
         act('steamWand');
         bar.update(((t.temp[0] + t.temp[1]) / 2 - 7 - air * 10) / heat);
@@ -84,7 +86,7 @@ function bench(order, realtime = false) {
       }
       hold('steamWand', 3.4, !!t.foam);
     }
-    if (t.onTop) coffee();
+    if (t.onTop) { coffee(); select('syrupRack','caramel'); hold('syrupRack', 2.4); }
     if (t.blended) hold('blender', 3.5);
     act('lid');
     if (t.food) { select('pastry', order.food.name); act('pastry'); }
@@ -102,6 +104,19 @@ for (const drink of DRINKS) {
   for (const real of [false, true]) bench(practiceOrder(drink.id, 1, 0), real).brew();
 }
 console.log('  ok   13 menu drinks at service speed and with real-time extraction');
+let drills = 0;
+for (const drink of DRINKS) {
+  for (const size of drink.size) {
+    for (const mod of practiceOptions(drink)) {
+      const order = practiceOrder(drink.id,1,0,{size,change:mod.id});
+      assert.equal(order.mods[0].id,mod.id);
+      assert.equal(order.size,size);
+      bench(order).brew();
+      drills++;
+    }
+  }
+}
+console.log('  ok  ',drills,'practice variations across sizes and special requests');
 const rng = mulberry32(704);
 const seen = new Set();
 for (let n = 0; n < 500; n++) {
@@ -111,7 +126,7 @@ for (let n = 0; n < 500; n++) {
   if (order.food) seen.add(order.food.id);
 }
 assert.equal(seen.size, 10);
-console.log('  ok   500 modified tickets including all six modifiers and four food items');
+console.log('  ok   500 seeded tickets including all six modifiers and four food items');
 
 {
   const { act, hold, bar, ctx } = bench(practiceOrder('latte', 1, 0));
@@ -164,8 +179,8 @@ console.log('  ok   500 modified tickets including all six modifiers and four fo
 {
   const b = bench(practiceOrder('latte', 1, 0));
   b.select('cupStack','tall'); b.act('cupStack'); b.double();
-  b.act('steamWand'); b.act('steamWand'); b.bar.update(1);
-  b.act('steamWand'); b.bar.update(4.6); b.act('steamWand'); b.act('steamWand');
+  b.act('steamWand'); b.act('steamWand'); b.bar.update(1.65);
+  b.act('steamWand'); b.bar.update(3.45); b.act('steamWand'); b.act('steamWand');
   b.act('steamWand','holdStart'); b.bar.update(2);
   for (const by of [1,-1,1,-1,1]) {
     b.ctx.bus.emit('bar:select',{ by, id:'steamWand' });
@@ -189,4 +204,83 @@ console.log('  ok   500 modified tickets including all six modifiers and four fo
   b.act('superauto'); b.bar.update(4); b.act('lid'); b.act('handoff');
   assert.equal(b.report.score,1);
   console.log('  ok   remaking a caffeinated cup on a decaf ticket');
+}
+
+{
+  const b = bench(practiceOrder('latte',1,0));
+  const stock = b.bar.stock;
+  b.act('cupStack'); b.act('espresso');
+  stock.remaining.beans = 8;
+  b.hold('grinder',0.5);
+  assert.equal(stock.refills,0);
+  assert.equal(b.bar.view.puck.dose,0);
+  b.hold('grinder',1.65);
+  b.hold('grinder',3.19);
+  assert.equal(stock.used.beans,18);
+  assert.equal(stock.remaining.beans,170);
+  b.act('drop');
+  stock.remaining.whole = 15;
+  b.act('steamWand');
+  assert.ok(!b.bar.view.jug);
+  b.hold('steamWand',1.65);
+  b.act('steamWand');
+  const start = b.bar.view.jug.volume;
+  b.ctx.bus.emit('bar:select',{by:1,id:'steamWand'});
+  assert.equal(b.bar.view.jug.volume,start+25);
+  assert.ok(steamRate(start+25,false)<steamRate(start,false));
+  for(let i=0;i<15;i++) b.ctx.bus.emit('bar:select',{by:-1,id:'steamWand'});
+  assert.equal(b.bar.view.jug.volume,150);
+  b.act('steamWand'); b.bar.update(1); b.act('steamWand'); b.bar.update(2.7);
+  b.act('steamWand'); b.act('steamWand');
+  b.hold('steamWand',3.4);
+  assert.ok(b.bar.view.cup.volume < 210);
+  assert.equal(b.bar.guide.station,'espresso');
+  assert.equal(stock.refills,2);
+  assert.equal(stock.used.whole - stock.wasteMilk,150);
+  console.log('  ok   stock conservation, short fill, dose and refill thresholds');
+}
+{
+  const b = bench(practiceOrder('latte',1,0,{size:'grande'}));
+  b.act('cupStack'); b.act('espresso');
+  b.hold('grinder',3.19); b.act('grinder'); b.hold('grinder',1.2);
+  b.act('espresso'); b.act('espresso');
+  b.act('steamWand'); b.act('steamWand'); b.bar.update(1.95);
+  b.act('steamWand'); b.bar.update(3.05);
+  assert.ok(b.bar.view.shot.running && b.bar.view.jug.temp>40);
+  b.act('espresso'); b.act('espresso');
+  const log = b.bar.log[0];
+  assert.ok(log.used && Math.abs(log.grams - extraction(log,log.seconds).grams)<0.001);
+  assert.ok(b.bar.view.jug.stage==='roll');
+  b.bar.update(56/steamRate(b.bar.view.jug.volume,false)-5);
+  b.act('steamWand'); b.act('steamWand'); b.hold('steamWand',3.4,true);
+  b.act('lid'); b.act('handoff');
+  assert.equal(b.report.score,1);
+  console.log('  ok   overlapping extraction and milk, reproducible shot trace');
+}
+
+{
+  const b = bench(practiceOrder('latte',1,0,{size:'grande'}));
+  b.act('cupStack'); b.double();
+  b.act('steamWand'); b.act('steamWand'); b.bar.update(1.95);
+  b.act('steamWand'); b.bar.update(12); b.act('steamWand');
+  b.bar.update(120);
+  assert.ok(b.bar.view.jug.temp < 75);
+  b.hold('steamWand',3.4,true);
+  assert.ok(b.bar.view.cup.texture.scorched);
+  assert.equal(b.bar.view.cup.texture.silk,0);
+  b.act('lid'); b.act('handoff'); b.act('handoff');
+  assert.ok(b.report.notes.includes('Scorched milk'));
+  assert.ok(b.report.notes.includes('Separated milk'));
+  console.log('  ok   cooling cannot undo a scorch');
+}
+{
+  const b = bench(practiceOrder('coldBrew',1,0,{size:'grande'}));
+  b.act('cupStack'); b.act('iceWell'); b.hold('coldBrewTap',4.2);
+  assert.ok(b.bar.view.cup.spill > 0);
+  assert.equal(b.bar.view.cup.volume,b.bar.view.cup.capacity);
+  b.act('lid'); b.act('handoff');
+  assert.equal(b.report,undefined);
+  b.act('handoff'); // confirm the spill instead of remaking
+  assert.ok(b.report.notes.includes('Overflow'));
+  console.log('  ok   overflowing the rim loses points');
 }

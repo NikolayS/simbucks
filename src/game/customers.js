@@ -514,6 +514,9 @@ export function buildCustomers(ctx) {
           short: 'Grande Latte — ' + order.name, text: 'A grande latte, please.' });
       }
       order.patience *= ctx.session.realtime ? 3 : 1.45;
+      if (ctx.session.realtime && order.drink.id === 'breakfastTea') {
+        order.patience = Math.max(330, order.patience);
+      }
       ctx.bar.tillReady = false;
     }
     order.customerId = c.id;

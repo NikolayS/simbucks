@@ -227,6 +227,15 @@ function applyMod(def, steps, rng) {
   return applied;
 }
 
+// Use the same eligibility and recipe mutations for a repeatable practice order.
+export function practiceOptions(drink) {
+  return MODS.filter(mod => available(mod,drink,drink.recipe));
+}
+export function practiceChanges(drink, steps, id) {
+  const mod = practiceOptions(drink).find(m => m.id === id);
+  return mod ? [applyMod(mod,steps,() => 0.22)] : [];
+}
+
 function pickSize(drink, difficulty, rng) {
   const legal = Array.isArray(drink?.size) ? drink.size : [];
   if (legal.length === 0) return 'tall';

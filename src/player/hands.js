@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPour } from './pour.js';
 import { coffeeSurface } from '../gfx/coffee.js';
 
 const CONFIG = {
@@ -125,8 +126,8 @@ const CONFIG = {
     milkTopInset: 0.006,
     spoutRadius: 0.019,
     spoutLength: 0.030,
-    spoutY: 0.055,
-    spoutZ: -0.047,
+    spoutY: 0.100,
+    spoutX: -0.047,
     handleX: 0.060,
     handleY: 0.002,
     handleW: 0.007,
@@ -602,8 +603,8 @@ export function createHands(ctx) {
     3,
   ));
   const pitcherSpout = mesh(pitcherSpoutGeometry, steelMaterial, pitcherGroup);
-  pitcherSpout.position.set(0, CONFIG.pitcher.spoutY, CONFIG.pitcher.spoutZ);
-  pitcherSpout.rotation.x = -Math.PI * 0.5;
+  pitcherSpout.position.set(CONFIG.pitcher.spoutX, CONFIG.pitcher.spoutY, 0);
+  pitcherSpout.rotation.z = Math.PI * 0.5;
   pitcherSpout.scale.y = 0.65;
 
   const unitBoxGeometry = geometry(new THREE.BoxGeometry(1, 1, 1));
@@ -624,6 +625,12 @@ export function createHands(ctx) {
 
   const steamTexture = makeSteamTexture();
   const steamGeometry = geometry(new THREE.PlaneGeometry(CONFIG.steam.width, CONFIG.steam.height));
+  const updatePour = createPour({
+    group, rig, anchor: itemAnchor, spout: pitcherSpout, geometry, mesh, ownMaterial, topTexture,
+    bodyGeo: cupBodyGeometry, sleeveGeo: cupSleeveGeometry, liquidGeo: cupLiquidGeometry,
+    paper: paperMaterial, sleeve: cupSleeveMaterial, foam: foamMaterial, skin: skinMaterial,
+    cuff: blackMatteMaterial, milkDisc,
+  });
   const steamMeshes = [];
   const steamMaterials = [];
   const steamPhases = new Float32Array(CONFIG.steam.count);
@@ -694,6 +701,12 @@ export function createHands(ctx) {
   let gestureStartIndexCurl = 0;
 
   function setHeld(item) {
+    // Line up the jug handle with the fingers, keeping the spout to the left.
+    itemAnchor.position.set(
+      item?.kind === 'pitcher' ? -0.057 : CONFIG.hand.anchorX,
+      item?.kind === 'pitcher' ? -0.034 : CONFIG.hand.anchorY,
+      CONFIG.hand.anchorZ,
+    );
     cupGroup.visible = false;
     portafilterGroup.visible = false;
     pitcherGroup.visible = false;
@@ -738,7 +751,7 @@ export function createHands(ctx) {
       cupLiquid.visible = !lidded && fill > 0;
       cupLiquidMaterial.color.setHex(typeof item.color === 'number' ? item.color : 0x5A3024);
       if (iced) cupLiquidMaterial.color.lerp(icedTint, 0.16);
-      const surface = item.crema ? 'crema'
+      const surface = item.drizzle ? 'caramel' : item.crema ? 'crema'
         : item.rosetta ? 'rosetta' : item.art > 0.45 ? (item.flavours?.includes('matcha') ? 'matcha' : 'heart')
         : item.texture?.foam === 'dry' ? 'foam' : item.texture && !iced && item.contents?.espresso ? 'plain' : null;
       if (surface) cupLiquidMaterial.color.setHex(0xffffff);
@@ -1025,6 +1038,7 @@ export function createHands(ctx) {
       CONFIG.rest.rz + bobRoll + gestureRZ + tilt * 0.9,
       'YXZ',
     );
+    updatePour(ctx.bar?.view, frameDt);
     fingerGroups[1].rotation.x = indexFingerRestX + gestureIndexCurl;
   }
 
